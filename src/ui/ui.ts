@@ -677,7 +677,7 @@ export class UI {
         <div class="next-line">
           <span class="next-chip">Fase ${String(next.id).padStart(2, '0')}</span>
           <strong>${next.name.replace(/\n/g, ' ')}</strong>
-          <span class="next-sub">${cleared}/8 concluídas · ${difficulty.label}</span>
+          <span class="next-sub">${cleared}/${LEVELS.length} concluídas · ${difficulty.label}</span>
         </div>
       </main>
       <footer class="menu-footer">
