@@ -1,7 +1,18 @@
 # 0006 — Purchases: local demo until server-side entitlements
 
-- **Status:** Accepted for the current behavior at base `d74d5a0`. The payment
-  evolution at the end is **Proposed** and **not deployed**.
+- **Status:** Superseded in part by `docs/PAYMENTS.md` on the payment
+  implementation branch (`feat/stripe-payments`, commit `d52ae2c`, also merged
+  into `integration/parallel-issues-payments`). That document is not in this
+  branch, so it is cited by path rather than linked.
+- **Historical context:** the "Current behavior" section below was accurate at
+  base `d74d5a0`, and it remains the description of the code on this branch.
+
+> **Production note:** current production remains the **local demo** described
+> below. The Stripe/PostgreSQL implementation is implemented on its branch but
+> **not deployed**, and per its documentation payments are disabled by default
+> (`PAYMENTS_ENABLED`). Nothing here means payments are live. This status changes
+> only after that work is merged and deployed, and payments are explicitly
+> enabled.
 
 ## Context
 
@@ -39,10 +50,11 @@ Consequences of the current behavior:
 - Campaign coins and progress are local and editable. They are not an anti-cheat
   boundary.
 
-## Proposed evolution (NOT deployed)
+## Payment evolution (implemented on a branch, NOT deployed)
 
-The direction is a server-side payment service with these properties. Details are
-still open and will be recorded in a later ADR when the work is reviewed:
+The direction is a server-side payment service. Per `docs/PAYMENTS.md` on
+`feat/stripe-payments`, it has these properties. Treat them as the branch's
+claims until they are reviewed and deployed:
 
 - Payments disabled by default and enabled through the deployment environment
   (Coolify), never through committed files.
@@ -53,5 +65,6 @@ still open and will be recorded in a later ADR when the work is reviewed:
   grant twice.
 - Refunds and disputes can revoke or freeze a grant.
 
-Until these are implemented, reviewed and deployed, this section is a plan only.
-Do not describe it as live or promise paid features in launch material.
+Until that branch is merged, deployed and explicitly enabled, these properties
+are not live. Do not describe them as live or promise paid features in launch
+material.
