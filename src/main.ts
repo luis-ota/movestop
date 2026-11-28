@@ -11,6 +11,7 @@ import { DuelClient, type DuelEndInfo } from './multiplayer/duel-client';
 import { DuelInput } from './multiplayer/duel-input';
 import { OnlineUI } from './ui/online';
 import type { DuelSnapshot } from './shared/duel';
+import { CampaignTouchAdapter } from './ui/mobile-controls';
 
 try {
   await document.fonts.load('700 120px "Noto Serif JP"');
@@ -112,14 +113,13 @@ document.addEventListener('webkitfullscreenchange', syncFullscreenButton);
 
 let ui!: UI;
 let game!: Game;
-let touchFiring = false;
-let touchAimDirection = { x: 0, z: -1 };
+let campaignTouch: CampaignTouchAdapter | undefined;
 
 game = new Game(
   canvas,
   {
     onHud: (hud) => {
-      touchAimDirection = { x: Math.sin(hud.playerAngle), z: Math.cos(hud.playerAngle) };
+      campaignTouch?.updateDirection(Math.sin(hud.playerAngle), Math.cos(hud.playerAngle));
       ui?.updateHud(hud);
     },
     onLevelReady: (info) => {
@@ -139,6 +139,7 @@ game = new Game(
   },
   buildLoadout(),
 );
+campaignTouch = new CampaignTouchAdapter(game);
 
 const actions: UIActions = {
   play: () => startNextLevel(),
@@ -218,20 +219,17 @@ const actions: UIActions = {
     else game.setTouchMove(x, z);
   },
   touchAim: (x, z, fire) => {
-    touchAimDirection = { x, z };
     if (duelActive && duelInput) {
       duelInput.setAim(x, z);
       if (fire) duelInput.setFiring(true);
     } else {
-      game.setTouchAim(x, z, fire);
-      if (touchFiring && !fire) game.setTouchFire(true);
+      campaignTouch!.setAim(x, z);
+      if (fire) campaignTouch!.setFire(true);
     }
   },
   touchFire: (on) => {
-    touchFiring = on;
     if (duelActive && duelInput) duelInput.setFiring(on);
-    else if (on) game.setTouchAim(touchAimDirection.x, touchAimDirection.z, true);
-    else game.setTouchFire(false);
+    else campaignTouch!.setFire(on);
   },
   touchSlash: () => {
     if (duelActive && duelInput) duelInput.action('slash');
@@ -328,6 +326,7 @@ function createDuelClient(): DuelClient {
       game.applyDuelSnapshot(snapshot, duelLocalId);
       onlineUI.updateDuel(snapshot, duelLocalId, client.rtt);
       const self = snapshot.players.find((player) => player.id === duelLocalId);
+      ui.updateDuelTouchHud(snapshot, duelLocalId);
       ui.setTouchIaiReady(Boolean(self && self.focus >= 100));
     },
     onEvent: (event) => {
@@ -383,6 +382,8 @@ function cancelQueue(): void {
 
 function startDuelMatch(side: 0 | 1): void {
   if (duelActive || !duelClient) return;
+  ui.resetTouch();
+  ui.clearTouchHud();
   duelActive = true;
   duelResultShown = false;
   duelLocalId = duelClient.localId ?? duelLocalId;
@@ -430,6 +431,8 @@ function startDuelMatch(side: 0 | 1): void {
 
 function endDuelMatch(info: DuelEndInfo): void {
   if (!duelActive && duelResultShown) return;
+  ui.resetTouch();
+  ui.clearTouchHud();
   duelActive = false;
   duelResultShown = true;
   duelInput?.detach();
@@ -445,6 +448,8 @@ function endDuelMatch(info: DuelEndInfo): void {
 }
 
 function closeOnline(): void {
+  ui.resetTouch();
+  ui.clearTouchHud();
   duelGeneration += 1;
   duelInput?.detach();
   duelInput = null;

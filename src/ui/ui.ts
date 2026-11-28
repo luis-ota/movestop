@@ -26,7 +26,8 @@ import type { HudState, LevelInfo } from '../game/game';
 import { formatBRL, recoveryKey, restorePayments, syncPayments, paidWallet, savedRecoveryKey, RecoveryKeyReplacementError } from '../game/payments';
 import * as THREE from 'three';
 import { PlayerAvatar } from '../game/voxel';
-import { cooldownFeedback, TouchFireSources, loadDragToFire, saveDragToFire } from './mobile-controls';
+import { bindTouchLifecycle, duelTouchHud, emptyTouchHud, renderTouchHud, TouchFireSources, loadDragToFire, saveDragToFire } from './mobile-controls';
+import type { DuelSnapshot } from '../shared/duel';
 
 export type ShopTab = 'personagens' | 'temas' | 'rastros' | 'melhorias' | 'moedas';
 
@@ -309,10 +310,10 @@ export class UI {
         <div class="touch-actions">
           <button class="touch-fire-mode" type="button" aria-pressed="${this.dragToFire}">Drag fire: ${this.dragToFire ? 'on' : 'off'}</button>
           <button class="touch-btn t-fire cooldown-unknown" data-touch="fire" aria-label="Fire, Unavailable"><span>Fire</span><span class="touch-ammo">0 ammo</span><span class="touch-cooldown">Unavailable</span></button>
-          <button class="touch-btn t-dash" data-touch="dash" aria-label="Dash">Dash</button>
+          <button class="touch-btn t-dash" data-touch="dash" aria-label="Dash"><span>Dash</span><span class="touch-cooldown"></span></button>
           <button class="touch-btn t-iai" data-touch="special" aria-label="Iai">Iai</button>
           <button class="touch-btn t-slash cooldown-unknown" data-touch="slash" aria-label="Slash, Unavailable"><span>Slash</span><span class="touch-cooldown">Unavailable</span></button>
-          <button class="touch-btn t-parry" data-touch="parry" aria-label="Aparar">Aparo</button>
+          <button class="touch-btn t-parry" data-touch="parry" aria-label="Parry"><span>Parry</span><span class="touch-cooldown"></span></button>
           <button class="touch-btn t-fullscreen" data-touch="fullscreen" aria-label="Tela cheia">${ICONS.fullscreen}</button>
         </div>
       </div>
@@ -358,7 +359,10 @@ export class UI {
     const coarse = window.matchMedia('(pointer: coarse)').matches;
     const touch = coarse || (window.innerWidth < 900 && navigator.maxTouchPoints > 0);
     document.body.classList.toggle('touch', touch);
-    if (touch) this.bindTouch();
+    if (touch) {
+      this.bindTouch();
+      bindTouchLifecycle(window, document, () => this.resetTouch());
+    }
   }
 
   private async handle(action: string, el: HTMLElement): Promise<void> {
@@ -529,15 +533,18 @@ export class UI {
     }
   }
 
-  private resetTouch(): void {
+  resetTouch(): void {
     this.actions.touchMove(0, 0);
     this.touchFireSources.reset();
     this.actions.touchFire(false);
+    this.actions.touchAim(0, 0, false);
     this.touchMoveId = -1;
     this.touchAimId = -1;
     this.touchFireId = -1;
     this.root.querySelectorAll('.touch-stick, .touch-aim').forEach((el) => el.classList.remove('active', 'aiming'));
     this.root.querySelectorAll('.touch-btn').forEach((el) => el.classList.remove('pressed'));
+    const knob = this.root.querySelector<HTMLElement>('.stick-knob');
+    if (knob) knob.style.transform = 'translate(0px, 0px)';
   }
 
   private bindTouch(): void {
@@ -652,6 +659,7 @@ export class UI {
         this.touchAimId = -1;
         aim.classList.remove('aiming');
         this.touchFireSources.set('aim', false);
+        this.actions.touchAim(0, 0, false);
       };
       aim.addEventListener('pointerup', end);
       aim.addEventListener('pointercancel', end);
@@ -1172,7 +1180,16 @@ export class UI {
   showHUD(): void {
     if (!this.hudBuilt) this.buildHud();
     this.activate('hud');
+    this.clearTouchHud();
     this.lastHudKey = '';
+  }
+
+  clearTouchHud(): void {
+    renderTouchHud(this.root, emptyTouchHud());
+  }
+
+  updateDuelTouchHud(snapshot: DuelSnapshot, localId: string): void {
+    renderTouchHud(this.root, duelTouchHud(snapshot, localId));
   }
 
   updateHud(hud: HudState): void {
@@ -1181,8 +1198,6 @@ export class UI {
     if (key !== this.lastHudKey) {
       this.lastHudKey = key;
       this.hudRefs.ammo.textContent = String(hud.ammo);
-      const touchAmmo = this.root.querySelector('.touch-ammo');
-      if (touchAmmo) touchAmmo.textContent = `${hud.ammo} ammo`;
       this.hudRefs.ammoNote.textContent = hud.ammo === 0 ? 'vazio' : 'restantes';
       this.hudRefs.pips.innerHTML = Array.from({ length: Math.min(12, hud.ammo) }, () => '<i class="ammo-pip"></i>').join('');
       this.hudRefs.hp.innerHTML = Array.from({ length: hud.maxHp }, (_, i) => `<i class="hp-cell ${i < hud.hp ? '' : 'lost'}"></i>`).join('');
@@ -1212,21 +1227,7 @@ export class UI {
     this.hudRefs.time.textContent = fmtTime(hud.time);
     this.hudRefs.dash.style.width = `${Math.round(Math.max(0, Math.min(1, hud.dash)) * 100)}%`;
     this.hudRefs.parry.style.width = `${Math.round(Math.max(0, Math.min(1, hud.parry)) * 100)}%`;
-    for (const [action, progress] of [['dash', hud.dash], ['parry', hud.parry]] as const) {
-      const button = this.root.querySelector<HTMLElement>(`.t-${action}`);
-      button?.style.setProperty('--touch-ready', `${Math.round(Math.max(0, Math.min(1, progress)) * 100)}%`);
-      button?.classList.toggle('cooling', progress < 1);
-    }
-    for (const [action, remaining] of [['fire', hud.fireCooldown], ['slash', hud.slashCooldown]] as const) {
-      const button = this.root.querySelector<HTMLElement>(`.t-${action}`);
-      if (!button) continue;
-      const feedback = cooldownFeedback(remaining);
-      button.classList.toggle('cooling', feedback.state === 'cooling');
-      button.classList.toggle('cooldown-unknown', feedback.state === 'unknown');
-      button.querySelector<HTMLElement>('.touch-cooldown')!.textContent = feedback.label;
-      const state = feedback.state === 'cooling' ? `${feedback.label} remaining` : feedback.label;
-      button.setAttribute('aria-label', `${action === 'fire' ? 'Fire' : 'Slash'}, ${state}`);
-    }
+    renderTouchHud(this.root, hud);
     const focus = Math.max(0, Math.min(100, hud.focus));
     this.hudRefs.focus.style.width = `${Math.round(focus)}%`;
     this.hudRefs.focusBox.classList.toggle('ready', focus >= 100);

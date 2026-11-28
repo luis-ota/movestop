@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
-import { cooldownFeedback, TouchFireSources, loadDragToFire, saveDragToFire } from '../src/ui/mobile-controls';
+import { bindTouchLifecycle, CampaignTouchAdapter, cooldownFeedback, duelTouchHud, emptyTouchHud, renderTouchHud, TouchFireSources, loadDragToFire, saveDragToFire } from '../src/ui/mobile-controls';
+import type { DuelSnapshot } from '../src/shared/duel';
 
 describe('mobile controls', () => {
   it('shows the actual remaining time even for a first sample mid-cooldown', () => {
@@ -47,5 +48,77 @@ describe('mobile controls', () => {
     sources.reset();
     sources.reset();
     expect(events).toEqual([true, false, true, false]);
+  });
+
+  it('keeps a stationary aim active when fire is released, and releases aim independently', () => {
+    const state = { aim: false, firing: false, x: 0, z: 0, shots: 0 };
+    const game = {
+      setTouchAim(x: number, z: number, fire = false) {
+        if (x || z) { state.aim = true; state.x = x; state.z = z; if (fire) state.shots++; }
+        state.firing = fire;
+      },
+      setTouchFire(on: boolean) { state.firing = on; if (!on) state.aim = false; },
+    };
+    const adapter = new CampaignTouchAdapter(game);
+    adapter.setAim(1, 0);
+    adapter.setFire(true);
+    adapter.setFire(false);
+    expect(state).toEqual({ aim: true, firing: false, x: 1, z: 0, shots: 1 });
+    adapter.setFire(true);
+    adapter.setAim(0, 0);
+    expect(state.aim).toBe(false);
+    expect(state.firing).toBe(true);
+  });
+
+  it('resets touch inputs synchronously on blur and hidden visibility, not visible events', () => {
+    const win = new EventTarget();
+    const doc = Object.assign(new EventTarget(), { hidden: false });
+    let move = 1;
+    let aim = true;
+    let firing = false;
+    let pointer = 7;
+    const sources = new TouchFireSources((on) => { firing = on; });
+    const reset = () => { move = 0; aim = false; sources.reset(); pointer = -1; };
+    bindTouchLifecycle(win, doc, reset);
+    sources.set('button', true);
+    doc.dispatchEvent(new Event('visibilitychange'));
+    expect(firing).toBe(true);
+    win.dispatchEvent(new Event('blur'));
+    expect([move, aim, firing, pointer]).toEqual([0, false, false, -1]);
+    move = 1; aim = true; pointer = 9; sources.set('aim', true);
+    doc.hidden = true;
+    doc.dispatchEvent(new Event('visibilitychange'));
+    expect([move, aim, firing, pointer]).toEqual([0, false, false, -1]);
+  });
+
+  it('renders authoritative duel values and clears unavailable and stale campaign feedback', () => {
+    const elements = new Map<string, any>();
+    for (const name of ['fire', 'slash', 'dash', 'parry']) {
+      const classes = new Set<string>();
+      const status = { textContent: '' };
+      elements.set(`.t-${name}`, {
+        status, classes, attributes: {} as Record<string, string>,
+        classList: { toggle: (key: string, on: boolean) => on ? classes.add(key) : classes.delete(key) },
+        style: { setProperty: () => {} },
+        querySelector: () => status,
+        setAttribute(key: string, value: string) { this.attributes[key] = value; },
+      });
+    }
+    const ammo = { textContent: '' };
+    elements.set('.touch-ammo', ammo);
+    const root = { querySelector: (selector: string) => elements.get(selector) ?? null } as unknown as HTMLElement;
+    renderTouchHud(root, { ammo: 99, dash: 1, parry: 1, fireCooldown: 0, slashCooldown: 0 });
+    const snapshot = { players: [{ id: 'local', ammo: 3, dash: 0.25, parry: 1 }] } as DuelSnapshot;
+    renderTouchHud(root, duelTouchHud(snapshot, 'local'));
+    expect(ammo.textContent).toBe('3 ammo');
+    expect(elements.get('.t-dash').classes.has('cooling')).toBe(true);
+    expect(elements.get('.t-parry').attributes['aria-label']).toBe('Parry, Ready');
+    expect(elements.get('.t-fire').status.textContent).toBe('Unavailable');
+    expect(elements.get('.t-slash').status.textContent).toBe('Unavailable');
+    renderTouchHud(root, duelTouchHud(snapshot, 'missing'));
+    expect(ammo.textContent).toBe('-- ammo');
+    expect(elements.get('.t-dash').status.textContent).toBe('Unavailable');
+    renderTouchHud(root, emptyTouchHud());
+    expect(elements.get('.t-parry').classes.has('cooldown-unknown')).toBe(true);
   });
 });

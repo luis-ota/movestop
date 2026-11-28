@@ -3715,7 +3715,9 @@ body.touch .crosshair { display: none !important; }
   background: rgba(13, 20, 18, 0.9);
   border-color: rgba(243, 239, 228, 0.5);
 }
-.touch-actions .t-slash { align-content: center; gap: 2px; }
+.touch-actions .t-slash,
+.touch-actions .t-dash,
+.touch-actions .t-parry { align-content: center; gap: 2px; }
 .touch-actions .touch-cooldown { max-width: 54px; font-size: 8px; font-weight: 600; line-height: 1; }
 .touch-actions .t-fire:focus-visible {
   outline: 2px solid #fff7e6;
