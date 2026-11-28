@@ -653,6 +653,8 @@ export class Game {
         p.angle = Math.atan2(this.touchAim.x, this.touchAim.z);
         if (fire) this.tryShoot();
       }
+    } else {
+      this.touchAim.active = false;
     }
     this.touchFire = fire;
   }

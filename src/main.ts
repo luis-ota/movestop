@@ -9,7 +9,8 @@ import { audio } from './game/audio';
 import { purchasePack, paidWallet, observePayments, buyPaidItem } from './game/payments';
 import { DuelClient, type DuelEndInfo } from './multiplayer/duel-client';
 import { DuelInput } from './multiplayer/duel-input';
-import { sampleController, type ControllerState } from './game/controller-input';
+import { ControllerInput } from './game/controller-input';
+import { InputSources, type InputVector } from './game/input-sources';
 import { OnlineUI } from './ui/online';
 import type { DuelSnapshot } from './shared/duel';
 
@@ -136,6 +137,23 @@ game = new Game(
   buildLoadout(),
 );
 
+let campaignAim: InputVector | null = null;
+let campaignFire = false;
+const campaignInputs = new InputSources({
+  move: ({ x, z }) => game.setTouchMove(x, z),
+  aim: (value) => {
+    campaignAim = value;
+    game.setTouchAim(value?.x ?? 0, value?.z ?? 0);
+    game.setTouchFire(campaignFire);
+    if (!campaignFire && value) game.setTouchAim(value.x, value.z);
+  },
+  fire: (on) => {
+    campaignFire = on;
+    game.setTouchFire(on);
+    if (!on && campaignAim) game.setTouchAim(campaignAim.x, campaignAim.z);
+  },
+});
+
 const actions: UIActions = {
   play: () => startNextLevel(),
   menu: () => {
@@ -211,19 +229,25 @@ const actions: UIActions = {
   closeShop: () => closeShop(),
   touchMove: (x, z) => {
     if (duelActive && duelInput) duelInput.setMove(x, z);
-    else game.setTouchMove(x, z);
+    else campaignInputs.setMove('touch', x, z);
   },
   touchAim: (x, z, fire) => {
     if (duelActive && duelInput) {
       duelInput.setAim(x, z);
       if (fire) duelInput.setFiring(true);
     } else {
-      game.setTouchAim(x, z, fire);
+      campaignInputs.setAim('touch', x, z);
+      campaignInputs.setFire('touch', fire);
     }
   },
   touchFire: (on) => {
-    if (duelActive && duelInput) duelInput.setFiring(on);
-    else game.setTouchFire(on);
+    if (duelActive && duelInput) {
+      duelInput.setFiring(on);
+      if (!on) duelInput.setAim(0, 0);
+    } else {
+      campaignInputs.setFire('touch', on);
+      if (!on) campaignInputs.setAim('touch', 0, 0);
+    }
   },
   touchSlash: () => {
     if (duelActive && duelInput) duelInput.action('slash');
@@ -271,55 +295,54 @@ ui.showMenu();
 
 document.getElementById('boot')?.classList.add('gone');
 
-// Only changed controller values are forwarded, so an idle pad does not
-// continuously overwrite keyboard, pointer or touch input.
-let controllerState: ControllerState | undefined;
 let controllerTarget: 'campaign' | 'duel' | null = null;
 let controllerFocused = true;
-window.addEventListener('blur', () => { controllerFocused = false; });
+const controller = new ControllerInput({
+  move: (x, z) => controllerTarget === 'duel' ? duelInput?.setMove(x, z, 'controller') : campaignInputs.setMove('controller', x, z),
+  aim: (x, z) => controllerTarget === 'duel' ? duelInput?.setAim(x, z, 'controller') : campaignInputs.setAim('controller', x, z),
+  fire: (on) => controllerTarget === 'duel' ? duelInput?.setFiring(on, 'controller') : campaignInputs.setFire('controller', on),
+  action: (kind) => {
+    if (controllerTarget === 'duel') duelInput?.action(kind);
+    else if (kind === 'slash') game.inputSlash();
+    else if (kind === 'parry') game.inputParry();
+    else if (kind === 'dash') game.inputDash();
+    else game.inputSpecial();
+  },
+  clear: () => {
+    if (controllerTarget === 'duel') duelInput?.clearSource('controller');
+    else if (controllerTarget === 'campaign') campaignInputs.clear('controller');
+  },
+});
+function suspendController(): void {
+  controller.suspend();
+  controllerTarget = null;
+}
+window.addEventListener('blur', () => {
+  controllerFocused = false;
+  suspendController();
+  campaignInputs.clear('touch');
+});
 window.addEventListener('focus', () => { controllerFocused = true; });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    suspendController();
+    campaignInputs.clear('touch');
+    duelInput?.releaseInputs();
+  }
+});
 
 function pollController(): void {
   const target = controllerFocused && !document.hidden
     ? duelActive && duelInput ? 'duel' : game.getState() === 'playing' && !duelActive ? 'campaign' : null
     : null;
   if (target !== controllerTarget) {
-    if (controllerTarget === 'campaign' && controllerState) {
-      if (controllerState.move.x || controllerState.move.z) game.setTouchMove(0, 0);
-      if (controllerState.fire || controllerState.aim.x || controllerState.aim.z) game.setTouchFire(false);
-    } else if (controllerTarget === 'duel' && duelInput && controllerState) {
-      if (controllerState.move.x || controllerState.move.z) duelInput.setMove(0, 0);
-      if (controllerState.fire) duelInput.setFiring(false);
-    }
-    controllerState = undefined;
+    controller.suspend();
+    if (controllerTarget === 'campaign') campaignInputs.clear('touch');
     controllerTarget = target;
   }
   if (target) {
     const pads = typeof navigator.getGamepads === 'function' ? navigator.getGamepads() : [];
-    const next = sampleController(Array.from(pads), controllerState);
-    const previous = controllerState;
-    if (next.move.x !== (previous?.move.x ?? 0) || next.move.z !== (previous?.move.z ?? 0)) {
-      if (target === 'duel') duelInput?.setMove(next.move.x, next.move.z);
-      else game.setTouchMove(next.move.x, next.move.z);
-    }
-    if ((next.aim.x || next.aim.z) && (next.aim.x !== previous?.aim.x || next.aim.z !== previous?.aim.z || (previous?.fire && !next.fire))) {
-      if (target === 'duel') duelInput?.setAim(next.aim.x, next.aim.z);
-      else game.setTouchAim(next.aim.x, next.aim.z, next.fire);
-    } else if (target === 'campaign' && !next.aim.x && !next.aim.z && (previous?.aim.x || previous?.aim.z) && !next.fire) {
-      game.setTouchFire(false);
-    }
-    if (next.fire !== (previous?.fire ?? false)) {
-      if (target === 'duel') duelInput?.setFiring(next.fire);
-      else {
-        game.setTouchFire(next.fire);
-        if (!next.fire && (next.aim.x || next.aim.z)) game.setTouchAim(next.aim.x, next.aim.z);
-      }
-    }
-    if (next.slash) target === 'duel' ? duelInput?.action('slash') : game.inputSlash();
-    if (next.parry) target === 'duel' ? duelInput?.action('parry') : game.inputParry();
-    if (next.dash) target === 'duel' ? duelInput?.action('dash') : game.inputDash();
-    if (next.special) target === 'duel' ? duelInput?.action('special') : game.inputSpecial();
-    controllerState = next;
+    controller.update(Array.from(pads));
   }
   requestAnimationFrame(pollController);
 }

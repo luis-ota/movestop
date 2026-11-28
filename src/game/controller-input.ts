@@ -51,3 +51,38 @@ export function sampleController(pads: readonly (ControllerPad | null)[], previo
   };
   return state;
 }
+
+export interface ControllerSink {
+  move(x: number, z: number): void;
+  aim(x: number, z: number): void;
+  fire(on: boolean): void;
+  action(kind: 'slash' | 'parry' | 'dash' | 'special'): void;
+  clear(): void;
+}
+
+/** Suspended controllers are cleared immediately. On rearm, buttons already
+ * held are observed without generating actions until released and pressed. */
+export class ControllerInput {
+  private previous?: ControllerState;
+  private rearm = true;
+  constructor(private readonly sink: ControllerSink) {}
+
+  suspend(): void {
+    this.sink.clear();
+    this.previous = undefined;
+    this.rearm = true;
+  }
+
+  update(pads: readonly (ControllerPad | null)[]): void {
+    const next = sampleController(pads, this.previous);
+    const previous = this.previous;
+    if (next.move.x !== (previous?.move.x ?? 0) || next.move.z !== (previous?.move.z ?? 0)) this.sink.move(next.move.x, next.move.z);
+    if (next.aim.x !== (previous?.aim.x ?? 0) || next.aim.z !== (previous?.aim.z ?? 0)) this.sink.aim(next.aim.x, next.aim.z);
+    if (next.fire !== (previous?.fire ?? false)) this.sink.fire(next.fire);
+    if (!this.rearm) {
+      for (const kind of ['slash', 'parry', 'dash', 'special'] as const) if (next[kind]) this.sink.action(kind);
+    }
+    this.previous = next;
+    if (next.index !== null) this.rearm = false;
+  }
+}

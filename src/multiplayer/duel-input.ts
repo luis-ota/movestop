@@ -1,5 +1,6 @@
 import type { Game } from '../game/game';
 import type { DuelClient } from './duel-client';
+import { InputSources, type InputSource } from '../game/input-sources';
 
 /**
  * Desktop input adapter for the duel. It only produces intents; all combat
@@ -12,6 +13,11 @@ export class DuelInput {
   private aim = { x: 0, z: -1 };
   private firing = false;
   private attached = false;
+  private sources = new InputSources({
+    move: ({ x, z }) => this.applyMove(x, z),
+    aim: (value) => { if (value) this.applySourceAim(value.x, value.z); },
+    fire: (on) => this.applyFiring(on),
+  });
 
   constructor(
     private readonly client: DuelClient,
@@ -40,28 +46,49 @@ export class DuelInput {
     window.removeEventListener('pointermove', this.onPointerMove);
     window.removeEventListener('pointerdown', this.onPointerDown);
     window.removeEventListener('pointerup', this.onPointerUp);
-    this.firing = false;
+    this.keys.clear();
+    for (const source of ['keyboard', 'mouse', 'touch', 'controller'] as const) this.sources.clear(source);
     this.client.setFiring(false);
     this.game.setDuelFiring(false);
-    this.move = { x: 0, z: 0 };
     this.client.setMove(0, 0);
     this.game.setDuelMove(0, 0);
   }
 
-  setMove(x: number, z: number): void {
+  setMove(x: number, z: number, source: InputSource = 'touch'): void {
+    this.sources.setMove(source, x, z);
+  }
+
+  private applyMove(x: number, z: number): void {
     const len = Math.hypot(x, z);
     this.move = len > 1 ? { x: x / len, z: z / len } : { x, z };
     this.client.setMove(this.move.x, this.move.z);
     this.game.setDuelMove(this.move.x, this.move.z);
   }
 
-  setAim(x: number, z: number): void {
+  setAim(x: number, z: number, source: InputSource = 'touch'): void {
+    this.sources.setAim(source, x, z);
+  }
+
+  private applySourceAim(x: number, z: number): void {
     const len = Math.hypot(x, z);
     if (len > 0.001) this.aim = { x: x / len, z: z / len };
     this.applyAim();
   }
 
-  setFiring(on: boolean): void {
+  setFiring(on: boolean, source: InputSource = 'touch'): void {
+    this.sources.setFire(source, on);
+  }
+
+  clearSource(source: InputSource): void {
+    this.sources.clear(source);
+  }
+
+  releaseInputs(): void {
+    this.keys.clear();
+    for (const source of ['keyboard', 'mouse', 'touch', 'controller'] as const) this.sources.clear(source);
+  }
+
+  private applyFiring(on: boolean): void {
     const was = this.firing;
     this.firing = on;
     this.client.setFiring(on);
@@ -86,7 +113,7 @@ export class DuelInput {
     if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) z += 1;
     if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) x -= 1;
     if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) x += 1;
-    this.setMove(x, z);
+    this.setMove(x, z, 'keyboard');
   }
 
   private isTyping(target: EventTarget | null): boolean {
@@ -117,15 +144,13 @@ export class DuelInput {
   };
 
   private onBlur = (): void => {
-    this.keys.clear();
-    this.updateMove();
-    this.setFiring(false);
+    this.releaseInputs();
   };
 
   private onPointerMove = (e: PointerEvent): void => {
     if (e.pointerType === 'touch') return;
     const aim = this.game.screenAim(e.clientX, e.clientY);
-    this.setAim(aim.x, aim.z);
+    this.setAim(aim.x, aim.z, 'mouse');
   };
 
   private onPointerDown = (e: PointerEvent): void => {
@@ -134,8 +159,8 @@ export class DuelInput {
     if (!target || target.tagName !== 'CANVAS') return;
     if (e.button === 0) {
       const aim = this.game.screenAim(e.clientX, e.clientY);
-      this.setAim(aim.x, aim.z);
-      this.setFiring(true);
+      this.setAim(aim.x, aim.z, 'mouse');
+      this.setFiring(true, 'mouse');
     } else if (e.button === 2) {
       e.preventDefault();
       this.action('parry');
@@ -144,6 +169,6 @@ export class DuelInput {
 
   private onPointerUp = (e: PointerEvent): void => {
     if (e.pointerType === 'touch') return;
-    if (e.button === 0) this.setFiring(false);
+    if (e.button === 0) this.setFiring(false, 'mouse');
   };
 }
