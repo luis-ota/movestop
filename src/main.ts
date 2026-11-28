@@ -131,6 +131,7 @@ game = new Game(
     onDeath: (result) => handleDeath(result),
     onPlayerHit: () => ui.flashHit(),
     onSpecial: () => ui.flashSpecial(),
+    onDeflect: () => ui.flashDeflect(),
   },
   buildLoadout(),
 );

@@ -256,6 +256,7 @@ export class UI {
   private vignette!: HTMLElement;
   private hitFlash!: HTMLElement;
   private specialFlash!: HTMLElement;
+  private deflectCallout!: HTMLElement;
   private touchUi!: HTMLElement;
   private touchIai!: HTMLElement;
   private touchAimId = -1;
@@ -288,6 +289,7 @@ export class UI {
       <div class="time-vignette"></div>
       <div class="flash-red"></div>
       <div class="flash-special"></div>
+      <div class="deflect-callout" aria-hidden="true">Deflexão</div>
       <div class="crosshair" id="crosshair"><span class="ring"></span><span class="dot"></span></div>
       <div class="touch-ui" id="touch-ui">
         <div class="touch-stick" id="touch-stick">
@@ -317,6 +319,7 @@ export class UI {
     this.vignette = this.root.querySelector('.time-vignette') as HTMLElement;
     this.hitFlash = this.root.querySelector('.flash-red') as HTMLElement;
     this.specialFlash = this.root.querySelector('.flash-special') as HTMLElement;
+    this.deflectCallout = this.root.querySelector('.deflect-callout') as HTMLElement;
     this.touchUi = this.root.querySelector('#touch-ui') as HTMLElement;
     this.touchIai = this.root.querySelector('.t-iai') as HTMLElement;
     this.toasts = this.root.querySelector('.toast-wrap') as HTMLElement;
@@ -1471,6 +1474,12 @@ export class UI {
     this.hitFlash.classList.remove('hit');
     void this.hitFlash.offsetWidth;
     this.hitFlash.classList.add('hit');
+  }
+
+  flashDeflect(): void {
+    this.deflectCallout.classList.remove('on');
+    void this.deflectCallout.offsetWidth;
+    this.deflectCallout.classList.add('on');
   }
 
   flashSpecial(): void {

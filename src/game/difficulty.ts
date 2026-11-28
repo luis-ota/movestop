@@ -18,6 +18,12 @@ export interface DifficultyDef {
   playerHpBonus: number;
   invulnTime: number;
   parryWindow: number;
+  /**
+   * World seconds after raising the guard in which an arriving bullet can
+   * still be deflected (#15). Much shorter than the melee parry window: a
+   * deflection is a timed answer to a shot, not a shield.
+   */
+  bulletParryWindow: number;
   parryRecovery: number;
   ammoBonus: number;
   ammoDropMult: number;
@@ -40,6 +46,7 @@ export const DIFFICULTIES: Record<Difficulty, DifficultyDef> = {
     playerHpBonus: 1,
     invulnTime: 2,
     parryWindow: 0.2,
+    bulletParryWindow: 0.11,
     parryRecovery: 0.14,
     ammoBonus: 2,
     ammoDropMult: 1.4,
@@ -60,6 +67,7 @@ export const DIFFICULTIES: Record<Difficulty, DifficultyDef> = {
     playerHpBonus: 0,
     invulnTime: 1.25,
     parryWindow: 0.16,
+    bulletParryWindow: 0.08,
     parryRecovery: 0.22,
     ammoBonus: 0,
     ammoDropMult: 0.9,
@@ -80,6 +88,7 @@ export const DIFFICULTIES: Record<Difficulty, DifficultyDef> = {
     playerHpBonus: 0,
     invulnTime: 0.75,
     parryWindow: 0.13,
+    bulletParryWindow: 0.06,
     parryRecovery: 0.28,
     ammoBonus: -2,
     ammoDropMult: 0.25,

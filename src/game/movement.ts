@@ -147,6 +147,16 @@ export function inCone(ox: number, oz: number, angle: number, tx: number, tz: nu
   return angleDiff(Math.atan2(tx - ox, tz - oz), angle) <= halfArc;
 }
 
+/**
+ * Deflecting a bullet takes the blade, not the whole guard (#15): it must be
+ * this fraction of the guard radius away (~0.85 m of 1.9 m) and inside a
+ * narrower cone than the melee guard, so the player has to face the shot.
+ */
+export const BULLET_PARRY_REACH = 0.45;
+export const BULLET_PARRY_HALF_ARC = 0.7;
+/** The melee guard cone (used when no narrower cone is given). */
+export const GUARD_HALF_ARC = Math.PI * 0.36;
+
 /** True if a common projectile can be deflected by the player's current guard. */
 export function canParryBullet(
   px: number,
@@ -159,6 +169,7 @@ export function canParryBullet(
   radius: number,
   contactX = bx,
   contactZ = bz,
+  halfArc = GUARD_HALF_ARC,
 ): boolean {
   const dx = bx - px;
   const dz = bz - pz;
@@ -167,7 +178,7 @@ export function canParryBullet(
   if (dist > radius || speed < 1e-6) return false;
   // The projectile must still be travelling toward the player, not already past them.
   if (Math.hypot(dx, dz) > 1e-4 && dx * bvx + dz * bvz >= 0) return false;
-  return inCone(px, pz, angle, bx, bz, Math.PI * 0.36);
+  return inCone(px, pz, angle, bx, bz, halfArc);
 }
 
 /** Keyboard axes to a unit vector. Opposite keys cancel; diagonals are normalised. */

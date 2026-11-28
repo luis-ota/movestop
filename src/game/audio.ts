@@ -132,6 +132,15 @@ export class AudioEngine {
     this.noise(0.03, 0.05, 3000, 'highpass');
   }
 
+  /** A deflected bullet: brighter and longer than a plain parry. */
+  deflect(): void {
+    if (!this.ready()) return;
+    this.tone(1180, 0.24, 'triangle', 0.14, 2600);
+    this.tone(1760, 0.3, 'sine', 0.08, 3400, 0.03);
+    this.tone(590, 0.18, 'square', 0.04, 880);
+    this.noise(0.16, 0.1, 5200, 'highpass');
+  }
+
   parry(): void {
     if (!this.ready()) return;
     this.tone(880, 0.18, 'triangle', 0.12, 1750);

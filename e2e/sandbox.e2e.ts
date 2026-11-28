@@ -354,6 +354,98 @@ async function actionsMoveTime(page: Page): Promise<void> {
   check('sem agir, o tempo volta a parar', idleAfter === idle, { delta: idleAfter - idle });
 }
 
+/**
+ * #15 setup: a gunner 7 m away, holding fire, and one of its bullets `gap`
+ * metres in front of the player flying at him. The player faces the bullet.
+ */
+async function bulletAtPlayer(page: Page, gap: number): Promise<void> {
+  await resetArena(page, true);
+  await spawnNear(page, 'gunner', 0, -7);
+  await holdStill(page, 'gunner');
+  // the aim follows the mouse every frame: point it at the gunner, the way the bullet comes from
+  await pointAt(page, 'gunner');
+  await page.waitForTimeout(60);
+  await page.evaluate((d) => {
+    const g = (window as any).__MOVESTOP__.game;
+    const p = g.player;
+    const e = g.enemies.find((n: any) => n.alive && n.type === 'gunner');
+    e.fireTimer = 99;
+    for (const b of g.bullets) if (b.alive) g.removeBullet(b);
+    // a fresh guard: earlier scenarios may have left it cooling down
+    p.parryCd = 0;
+    p.parryRecovery = 0;
+    p.parryTime = 0;
+    const a = Math.atan2(e.x - p.x, e.z - p.z); // from the player toward the gunner
+    p.aimX = p.x + Math.sin(a) * 5;
+    p.aimZ = p.z + Math.cos(a) * 5;
+    p.angle = a;
+    const speed = e.def.bulletSpeed;
+    g.spawnBullet(p.x + Math.sin(a) * d, p.z + Math.cos(a) * d, a + Math.PI, speed, 'enemy', 0xff0000, 0xff0000, 1, false, e);
+  }, gap);
+}
+
+async function deflectNeedsTiming(page: Page): Promise<void> {
+  // the old exploit: a bullet frozen inside the old 1.9 m guard, parry at leisure.
+  // Now it must reach the blade within the short bullet window: from 1.8 m it does not.
+  await bulletAtPlayer(page, 1.8);
+  await page.waitForFunction(() => (window as any).__MOVESTOP__.game.timeScale === 0, null, { timeout: 3000 });
+  const guardUp = await page.evaluate(() => {
+    const g = (window as any).__MOVESTOP__.game;
+    g.tryParry();
+    return g.player.parryTime > 0;
+  });
+  await page.waitForTimeout(700);
+  const frozen = await page.evaluate(() => {
+    const g = (window as any).__MOVESTOP__.game;
+    return { parried: g.bullets.filter((b: any) => b.alive && b.owner === 'parried').length };
+  });
+  check('bala congelada perto não é rebatida só por apertar aparar', guardUp && frozen.parried === 0, { guardUp, ...frozen });
+
+  // the real thing: guard up as the bullet arrives
+  await bulletAtPlayer(page, 1.3);
+  await page.evaluate(() => (window as any).__MOVESTOP__.game.tryParry());
+  await page
+    .waitForFunction(() => (window as any).__MOVESTOP__.game.bullets.some((b: any) => b.alive && b.owner === 'parried'), null, { timeout: 3000 })
+    .catch(() => {});
+  const timed = await page.evaluate(() => {
+    const g = (window as any).__MOVESTOP__.game;
+    const b = g.bullets.find((n: any) => n.alive && n.owner === 'parried');
+    const e = g.enemies.find((n: any) => n.alive && n.type === 'gunner');
+    if (!b || !e) return { parried: false, towardShooter: false };
+    const toShooter = Math.atan2(e.x - b.x, e.z - b.z);
+    const flying = Math.atan2(b.vx, b.vz);
+    const off = Math.abs(Math.atan2(Math.sin(toShooter - flying), Math.cos(toShooter - flying)));
+    return { parried: true, towardShooter: off < 0.1, off: +off.toFixed(3) };
+  });
+  check('aparo no tempo certo deflete e manda a bala em quem atirou', timed.parried && timed.towardShooter, timed);
+  await page.keyboard.down('KeyA');
+  await page
+    .waitForFunction(() => !(window as any).__MOVESTOP__.game.enemies.some((n: any) => n.alive && n.type === 'gunner'), null, { timeout: 4000 })
+    .catch(() => {});
+  await page.keyboard.up('KeyA');
+  const dead = await page.evaluate(() => !(window as any).__MOVESTOP__.game.enemies.some((n: any) => n.alive && n.type === 'gunner'));
+  check('a bala defletida mata com um acerto', dead, {});
+}
+
+async function slashCutsBullets(page: Page): Promise<void> {
+  await bulletAtPlayer(page, 1.2);
+  await page.evaluate(() => {
+    const g = (window as any).__MOVESTOP__.game;
+    g.player.slashCombo = 2; // the finisher used to send one back
+    g.player.slashWindow = 0.5;
+    g.trySlash();
+  });
+  await page.waitForTimeout(200);
+  const after = await page.evaluate(() => {
+    const g = (window as any).__MOVESTOP__.game;
+    return {
+      parried: g.bullets.filter((b: any) => b.alive && b.owner === 'parried').length,
+      enemy: g.bullets.filter((b: any) => b.alive && b.owner === 'enemy').length,
+    };
+  });
+  check('o corte destrói a bala mas não rebate (só o aparo rebate)', after.parried === 0 && after.enemy === 0, after);
+}
+
 /** Counts how many dodges start while shooting at a gunner `range` metres away. */
 async function dodgesOn(page: Page, difficulty: 'hard' | 'impossible', range = 10): Promise<number> {
   await page.evaluate((d) => {
@@ -742,6 +834,8 @@ await runE2E({
     ninjaParry,
     navigationAroundCover,
     actionsMoveTime,
+    deflectNeedsTiming,
+    slashCutsBullets,
     dodgeOnlyOnImpossible,
     roninParriesBullets,
     roninShurikenFan,

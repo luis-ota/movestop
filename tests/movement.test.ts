@@ -2,6 +2,8 @@ import { describe, expect, it } from 'bun:test';
 import {
   analogMoveVector,
   angleDiff,
+  BULLET_PARRY_HALF_ARC,
+  BULLET_PARRY_REACH,
   canParryBullet,
   capSpeed,
   inCone,
@@ -150,5 +152,28 @@ describe('munição no chão', () => {
   it('conta só o que ainda não foi coletado', () => {
     const items = Array.from({ length: 20 }, (_, i) => ({ taken: i < 15 }));
     expect(liveCount(items)).toBe(5);
+  });
+
+  // #15: deflecting takes the blade, not the whole guard
+  const GUARD = 1.9;
+  const reach = GUARD * BULLET_PARRY_REACH;
+  const deflects = (bx: number, bz: number, vx: number, vz: number) =>
+    canParryBullet(0, 0, Math.PI, bx, bz, vx, vz, reach, bx, bz, BULLET_PARRY_HALF_ARC);
+
+  it('deflexão exige a bala colada na lâmina, não a 1,5 m', () => {
+    expect(reach).toBeLessThan(1);
+    expect(deflects(0, -0.7, 0, 9.6)).toBe(true);
+    expect(deflects(0, -1.5, 0, 9.6)).toBe(false); // the old guard took this one
+    expect(canParryBullet(0, 0, Math.PI, 0, -1.5, 0, 9.6, GUARD)).toBe(true);
+  });
+
+  it('deflexão exige estar de frente para o tiro', () => {
+    // 50 degrees off the facing: the old guard cone took it, the blade does not
+    const a = (50 * Math.PI) / 180;
+    const bx = -Math.sin(a) * 0.7;
+    const bz = -Math.cos(a) * 0.7;
+    expect(deflects(bx, bz, -bx * 10, -bz * 10)).toBe(false);
+    expect(canParryBullet(0, 0, Math.PI, bx, bz, -bx * 10, -bz * 10, GUARD)).toBe(true);
+    expect(BULLET_PARRY_HALF_ARC).toBeLessThan((45 * Math.PI) / 180);
   });
 });

@@ -59,6 +59,14 @@ describe('difficulty', () => {
     expect(DIFFICULTIES.impossible.contactDamage).toBe(true);
   });
 
+  it('defletir bala exige mais precisão que aparar golpe, e aperta com a dificuldade (#15)', () => {
+    for (const d of DIFFICULTY_ORDER) {
+      expect(DIFFICULTIES[d].bulletParryWindow).toBeLessThan(DIFFICULTIES[d].parryWindow);
+    }
+    expect(DIFFICULTIES.easy.bulletParryWindow).toBeGreaterThan(DIFFICULTIES.hard.bulletParryWindow);
+    expect(DIFFICULTIES.hard.bulletParryWindow).toBeGreaterThan(DIFFICULTIES.impossible.bulletParryWindow);
+  });
+
   it('aplica bônus de vida e munição sem valores inválidos', () => {
     expect(playerMaxHpFor(1, 'easy')).toBe(2);
     expect(playerMaxHpFor(1, 'hard')).toBe(1);

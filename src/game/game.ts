@@ -59,6 +59,8 @@ import {
 } from './difficulty';
 import {
   analogMoveVector,
+  BULLET_PARRY_HALF_ARC,
+  BULLET_PARRY_REACH,
   canParryBullet,
   capSpeed,
   inCone,
@@ -141,6 +143,8 @@ export interface GameEvents {
   onDeath: (result: GameResult) => void;
   onPlayerHit: () => void;
   onSpecial: () => void;
+  /** a bullet was deflected with a well-timed parry (#15) */
+  onDeflect: () => void;
 }
 
 type GameState = 'idle' | 'briefing' | 'playing' | 'paused' | 'dying' | 'dead' | 'won';
@@ -177,6 +181,8 @@ interface PlayerState {
   dashZ: number;
   parryCd: number;
   parryTime: number;
+  /** world seconds since the guard went up (bullets deflect only early in it) */
+  parryAge: number;
   parryMax: number;
   parryRecovery: number;
   slashCd: number;
@@ -479,6 +485,8 @@ export class Game {
   private fragments = 0;
   private fragmentsTotal = 0;
   private timeScale = 0.04;
+  /** real seconds the world holds still after a deflection */
+  private hitStop = 0;
   private focus = 0;
   private slowmo = 0;
   private dashGhostTimer = 0;
@@ -879,6 +887,7 @@ export class Game {
       dashZ: -1,
       parryCd: 0,
       parryTime: 0,
+      parryAge: 0,
       parryMax,
       parryRecovery: 0,
       slashCd: 0,
@@ -975,6 +984,7 @@ export class Game {
       dashZ: -1,
       parryCd: 0,
       parryTime: 0,
+      parryAge: 0,
       parryMax: DUEL_RULES.parryCooldown,
       parryRecovery: 0,
       parryRadius: DUEL_RULES.parryRadius,
@@ -1550,7 +1560,6 @@ export class Game {
 
     let hits = 0;
     let cleared = 0;
-    let reflected = 0;
     for (const e of this.enemies) {
       if (!e.alive) continue;
       const d = Math.hypot(e.x - p.x, e.z - p.z);
@@ -1568,12 +1577,8 @@ export class Game {
       if (d > radius + 0.2) continue;
       if (!inCone(p.x, p.z, p.angle, b.x, b.z, halfArc)) continue;
       if (!this.hasLOS(p.x, p.z, b.x, b.z)) continue;
-      if (b.parryable && (finisher || dashing) && reflected < 1) {
-        this.reflectBullet(b);
-        reflected++;
-      } else {
-        this.removeBullet(b);
-      }
+      // only a timed parry sends bullets back (#15); the swing just cuts them
+      this.removeBullet(b);
       cleared++;
     }
     for (const rock of this.rocks) {
@@ -1660,15 +1665,11 @@ export class Game {
       this.damageBoss();
       this.damageBoss();
     }
-    let reflected = 0;
+    // the Iai cuts the bullets on its line; sending them back is the parry's job (#15)
     for (const b of this.bullets) {
-      if (!b.alive || b.owner !== 'enemy' || !b.parryable) continue;
+      if (!b.alive || b.owner !== 'enemy') continue;
       if (!this.hasLOS(fromX, fromZ, b.x, b.z)) continue;
-      if (reflected >= 2) break;
-      if (killNearLine(b.x, b.z) || Math.hypot(b.x - toX, b.z - toZ) < 2.2) {
-        this.reflectBullet(b);
-        reflected++;
-      }
+      if (killNearLine(b.x, b.z) || Math.hypot(b.x - toX, b.z - toZ) < 2.2) this.removeBullet(b);
     }
     for (const rock of this.rocks) {
       if (rock.collider.active && killNearLine(rock.x, rock.z)) this.damageRock(rock, 99);
@@ -1694,6 +1695,7 @@ export class Game {
     if (!p || this.state !== 'playing' || p.parryCd > 0 || p.parryRecovery > 0) return;
     this.faceAim(p);
     p.parryTime = this.difficulty.parryWindow;
+    p.parryAge = 0;
     p.parryCd = p.parryMax;
     p.parryRecovery = this.difficulty.parryRecovery;
     this.pulseTime(p, p.parryRecovery);
@@ -1709,40 +1711,58 @@ export class Game {
     if (!p || p.parryTime <= 0) return;
     for (const b of this.bullets) {
       if (!b.alive || b.owner !== 'enemy' || !b.parryable) continue;
-      if (!canParryBullet(p.x, p.z, p.angle, b.x, b.z, b.vx, b.vz, p.parryRadius)) continue;
-      if (!this.hasLOS(p.x, p.z, b.x, b.z)) continue;
-      this.reflectBullet(b);
-      p.parryTime = 0;
-      p.parryRecovery = Math.min(p.parryRecovery, 0.1);
-      this.fx.ring(p.x, p.z, 0x2ee6d0, p.parryRadius * 0.9, 0.36);
-      this.fx.sparks(p.x, 0.7, p.z, 0xffd76a, 10, 5);
-      this.shake = Math.max(this.shake, 0.14);
-      this.focus = Math.min(100, this.focus + 6);
-      this.emitHud();
+      if (!this.canDeflect(p, b, b.x, b.z)) continue;
+      this.deflect(p, b);
       return;
     }
+  }
+
+  /** The blade, not the whole guard: short reach, narrow cone, clear line (#15). */
+  private canDeflect(p: PlayerState, b: Bullet, bx: number, bz: number): boolean {
+    if (p.parryAge > this.difficulty.bulletParryWindow) return false;
+    const reach = p.parryRadius * BULLET_PARRY_REACH;
+    if (!canParryBullet(p.x, p.z, p.angle, b.x, b.z, b.vx, b.vz, reach, bx, bz, BULLET_PARRY_HALF_ARC)) return false;
+    return this.hasLOS(p.x, p.z, bx, bz);
+  }
+
+  /** A well-timed deflection: rare, so it is loud, and it sends the shot home. */
+  private deflect(p: PlayerState, b: Bullet): void {
+    this.reflectBullet(b, true);
+    p.parryTime = 0;
+    p.parryRecovery = Math.min(p.parryRecovery, 0.1);
+    this.hitStop = 0.07;
+    this.fx.ring(p.x, p.z, 0xffd23f, p.parryRadius * 0.9, 0.36);
+    this.fx.sparks(p.x, 0.7, p.z, 0xffd76a, 16, 6);
+    this.shake = Math.max(this.shake, 0.2);
+    this.focus = Math.min(100, this.focus + 12);
+    audio.deflect();
+    this.events.onDeflect();
+    this.emitHud();
   }
 
   /** Called before an enemy bullet applies damage, so a late-frame parry is not skipped. */
   private tryParryBullet(b: Bullet, bx = b.x, bz = b.z): boolean {
     const p = this.player;
     if (!p || p.parryTime <= 0 || b.owner !== 'enemy' || !b.parryable) return false;
-    if (!canParryBullet(p.x, p.z, p.angle, b.x, b.z, b.vx, b.vz, p.parryRadius, bx, bz)) return false;
-    if (!this.hasLOS(p.x, p.z, bx, bz)) return false;
-    this.reflectBullet(b);
-    p.parryTime = 0;
-    p.parryRecovery = Math.min(p.parryRecovery, 0.1);
-    this.fx.ring(p.x, p.z, 0x2ee6d0, p.parryRadius, 0.3);
-    this.focus = Math.min(100, this.focus + 6);
-    this.emitHud();
+    if (!this.canDeflect(p, b, bx, bz)) return false;
+    this.deflect(p, b);
     return true;
   }
 
-  private reflectBullet(b: Bullet): void {
+  /**
+   * Sends an enemy bullet back as the player's. A deflection (`home`) aims at
+   * whoever fired it when they are still alive and in sight; otherwise it
+   * flies where the player faces.
+   */
+  private reflectBullet(b: Bullet, home = false): void {
     const p = this.player!;
-    const a = p.angle;
-    b.vx = Math.sin(a) * 20;
-    b.vz = Math.cos(a) * 20;
+    const shooter = b.fromEnemy;
+    const a =
+      home && shooter?.alive && this.hasLOS(b.x, b.z, shooter.x, shooter.z)
+        ? Math.atan2(shooter.x - b.x, shooter.z - b.z)
+        : p.angle;
+    b.vx = Math.sin(a) * 24;
+    b.vz = Math.cos(a) * 24;
     b.owner = 'parried';
     b.fromBoss = false;
     b.fromEnemy = null;
@@ -2204,7 +2224,9 @@ export class Game {
     });
     this.timeScale = damp(this.timeScale, baseTarget, 9, dt);
     if (this.timeScale < STOPPED_BELOW) this.timeScale = 0;
-    const simDt = dt * this.timeScale;
+    // a deflection holds the world for a beat (hit-stop)
+    this.hitStop = Math.max(0, this.hitStop - dt);
+    const simDt = this.hitStop > 0 ? 0 : dt * this.timeScale;
     this.levelTime += simDt;
     audio.setIntensity(this.timeScale);
 
@@ -2212,7 +2234,6 @@ export class Game {
     p.fireCd = Math.max(0, p.fireCd - dt);
     p.dashCd = Math.max(0, p.dashCd - dt);
     p.parryCd = Math.max(0, p.parryCd - dt);
-    p.parryTime = Math.max(0, p.parryTime - dt);
     p.parryRecovery = Math.max(0, p.parryRecovery - dt);
     p.slashCd = Math.max(0, p.slashCd - dt);
     p.slashWindow = Math.max(0, p.slashWindow - dt);
@@ -2261,6 +2282,12 @@ export class Game {
         this.fx.dust(p.x, p.z, 0xbfae8c, 3);
       }
     }
+
+    // the guard window runs on the world clock (#15): a bullet frozen next to a
+    // still player cannot be deflected, it has to arrive while the guard is up.
+    // The guard keeps time running (timeflow.ts), so the window always ends.
+    p.parryTime = Math.max(0, p.parryTime - simDt);
+    p.parryAge += simDt;
 
     this.updateEnemies(simDt, dt);
     this.parryNearby();
@@ -3483,7 +3510,8 @@ export class Game {
               break;
             }
           }
-          this.damageEnemy(e, 1);
+          // a deflected shot is a master's shot: it kills outright (#15)
+          this.damageEnemy(e, b.owner === 'parried' ? e.hp : 1);
           this.removeBullet(b);
           hitSomething = true;
           break;
