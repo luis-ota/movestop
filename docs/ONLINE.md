@@ -26,7 +26,7 @@ Bun.serve  ── /            → dist/ (SPA + headers de segurança)
 - `src/shared/duel.ts`: contrato compartilhado de mensagens e regras.
 - `src/multiplayer/duel-client.ts`: transporte do navegador (só envia intents, valida o que recebe).
 
-O estado das salas vive **em memória, em um único processo**. Reiniciar o servidor encerra todas as partidas.
+Rooms live **in memory in one process**. A graceful restart gives active matches a bounded opportunity to finish; rooms cannot be transferred to the replacement process.
 
 ## Protocolo resumido
 
@@ -60,7 +60,7 @@ Mensagens desconhecidas, JSON inválido, texto acima de 1.024 bytes ou binário 
 
 ### Códigos de erro da aplicação
 
-`ALREADY_IN_ROOM`, `BAD_JOIN`, `BAD_ROOM_CODE`, `ROOM_NOT_FOUND`, `ROOM_FULL`, `ROOM_IN_PROGRESS`, `SERVER_FULL`, `NOT_IN_ROOM`, `BAD_INPUT`, `BAD_ACTION`.
+`ALREADY_IN_ROOM`, `BAD_JOIN`, `BAD_ROOM_CODE`, `ROOM_NOT_FOUND`, `ROOM_FULL`, `ROOM_IN_PROGRESS`, `SERVER_FULL`, `SERVER_DRAINING`, `NOT_IN_ROOM`, `BAD_INPUT`, `BAD_ACTION`.
 
 Um erro de join **não fecha** a conexão: o cliente pode enviar outro `join`. O `DuelClient` atual, porém, mantém `joinSent` após um erro; até isso ser ajustado no cliente, a UI deve descartar a conexão e reconectar para tentar outro código.
 
@@ -100,7 +100,24 @@ O cliente recebe snapshots completos dos dois jogadores e dos projéteis. Isso �
 | Heartbeat | ping de protocolo a cada 20 s; sem pong/atividade por 45 s fecha com 1001 |
 | Backpressure | 1 MiB por socket; acima disso a conexão é fechada |
 | Corpo HTTP | 64 KiB (o servidor só aceita GET/HEAD nas rotas estáticas) |
-| Desligamento | `SIGTERM`/`SIGINT` fecham salas e sockets |
+| Shutdown | `SIGTERM`/`SIGINT` start a bounded drain; see below |
+
+### Graceful drain
+
+On `SIGTERM` or `SIGINT`, `/healthz` reports `503`, `ok: false`, and
+`draining: true`. New WebSocket upgrades receive HTTP 503 and `Retry-After: 5`;
+existing sockets cannot join, create a room, or start quick match. Idle and
+waiting players receive the existing `error` message with code
+`SERVER_DRAINING` and are disconnected. They must reconnect and retry: this is
+not a persistent queue, and private room codes do not survive a restart.
+
+Already matched rooms continue under the unchanged authoritative rules, including
+subsequent rounds, until they close normally or 25 seconds have elapsed. At the
+deadline the server closes remaining rooms without declaring a winner, then
+closes its connections. Normal disconnect forfeits remain unchanged. Repeated
+signals do not extend the deadline. An external forced kill or shorter container
+grace period can interrupt matches earlier. The current browser does not
+automatically retry a rejected upgrade or transfer a waiting player.
 
 O heartbeat usa frames **ping/pong do WebSocket**: o navegador responde automaticamente, mesmo que o JavaScript esteja ocupado. Qualquer mensagem do cliente também conta como atividade. O `ping` de aplicação (`{t:'ping'}`) continua disponível para medir RTT na UI.
 
