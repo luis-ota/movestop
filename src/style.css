@@ -1557,13 +1557,12 @@ body.touch .brief-actions .brief-fullscreen {
   border-color: var(--washi);
 }
 
-/* boss */
+/* boss: the centre item of the top row (#9), so the flex layout keeps it
+   clear of the ammo card and the time/fragment stats at every width */
 .boss-bar {
-  position: absolute;
-  top: clamp(14px, 2.2vh, 26px);
-  left: 50%;
-  transform: translateX(-50%);
-  width: min(440px, 52vw);
+  position: relative;
+  flex: 0 1 440px;
+  min-width: 0;
   background: rgba(16, 18, 15, 0.9);
   border: 1px solid rgba(243, 239, 228, 0.22);
   border-top: 1px solid var(--gold);
@@ -2786,10 +2785,6 @@ body.touch .brief-actions .brief-fullscreen {
   .hud-objective {
     display: none;
   }
-  .boss-bar {
-    top: 108px;
-    width: 70vw;
-  }
   .menu-footer .controls-mini {
     display: none;
   }
@@ -2879,10 +2874,6 @@ body.touch .brief-actions .brief-fullscreen {
   }
   .abilities {
     width: 112px;
-  }
-  .boss-bar {
-    width: 84vw;
-    top: 112px;
   }
   .char-card .preview {
     height: 126px;
@@ -3134,6 +3125,12 @@ body.touch .brief-actions .brief-fullscreen {
   14% { opacity: 1; transform: translate(-50%, 0) scale(1.04); }
   70% { opacity: 1; transform: translate(-50%, -4px) scale(1); }
   100% { opacity: 0; transform: translate(-50%, -10px) scale(1); }
+}
+
+/* author display rules beat the [hidden] attribute: restate it for the top row */
+.hud-objective[hidden],
+.boss-bar[hidden] {
+  display: none;
 }
 
 /* focus / Iai meter */
@@ -3507,6 +3504,14 @@ body.touch .crosshair { display: none !important; }
 
 @media (pointer: coarse) and (orientation: landscape) {
   body.touch .hud-objective { display: none; }
+  /* compact boss bar in the top row; the world-time meter steps below it (#9) */
+  body.touch .boss-bar { padding: 4px 9px 5px; }
+  body.touch .boss-head { margin-bottom: 3px; }
+  body.touch .boss-name { font-size: 9px; }
+  body.touch .boss-hp { font-size: 7px; }
+  body.touch .hud-screen:has(.boss-bar:not([hidden])) .time-meter {
+    top: calc(62px + env(safe-area-inset-top));
+  }
   body.touch .hud-left { max-width: 58vw; }
   body.touch .time-meter { top: calc(50px + env(safe-area-inset-top)); }
   .briefing-card {

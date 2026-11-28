@@ -1017,16 +1017,16 @@ export class UI {
           <span class="obj-label js-act">Ato I</span>
           <span class="obj-main"><span class="js-objective">Onda 1/3</span> · <b class="js-enemies">4</b> restantes</span>
         </div>
+        <div class="boss-bar js-boss" hidden>
+          <div class="boss-head"><span class="boss-name js-bossname">O RELOJOEIRO</span><span class="boss-hp js-bosshp">14 / 14</span></div>
+          <div class="boss-track"><i class="js-bossfill"></i></div>
+        </div>
         <div class="hud-right">
           <div class="hud-stat"><span class="k">Tempo</span><span class="v js-time">00:00</span></div>
           <div class="hud-stat"><span class="k">Fragmentos</span><span class="v gold js-frag">0/3</span></div>
           ${iconButton('pause', ICONS.pause, 'Pausar')}
           ${iconButton('mute', ICONS.sound, 'Som')}
         </div>
-      </div>
-      <div class="boss-bar js-boss" hidden>
-        <div class="boss-head"><span class="boss-name js-bossname">O RELOJOEIRO</span><span class="boss-hp js-bosshp">14 / 14</span></div>
-        <div class="boss-track"><i class="js-bossfill"></i></div>
       </div>
       <div class="hud-bottom">
         <div class="time-meter js-timemeter">
@@ -1101,7 +1101,8 @@ export class UI {
       this.hudRefs.objective.textContent = `Onda ${Math.max(1, hud.wave)}/${hud.waves}`;
       const boss = hud.bossMax > 0;
       this.hudRefs.boss.hidden = !boss;
-      this.hudRefs.objectiveBox.style.visibility = boss ? 'hidden' : 'visible';
+      // the boss bar takes the objective's slot in the top row (#9)
+      this.hudRefs.objectiveBox.hidden = boss;
       if (boss) {
         this.hudRefs.bossName.textContent = hud.bossName;
         this.hudRefs.bossHp.textContent = `${hud.bossHp} / ${hud.bossMax}`;

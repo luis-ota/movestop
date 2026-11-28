@@ -11,7 +11,7 @@
  * to the bundled Chromium. Set E2E_HEADED=1 to watch it run.
  */
 import { createServer, type ViteDevServer } from 'vite';
-import { chromium, type Browser, type Page } from 'playwright';
+import { chromium, type Browser, type BrowserContextOptions, type Page } from 'playwright';
 
 export interface Check {
   name: string;
@@ -55,7 +55,12 @@ async function launchBrowser(): Promise<Browser> {
   }
 }
 
-export async function runE2E(options: { path: string; scenarios: Scenario[] }): Promise<never> {
+export async function runE2E(options: {
+  path: string;
+  scenarios: Scenario[];
+  /** page options (viewport, touch, device emulation); a 1280×760 desktop by default */
+  pageOptions?: BrowserContextOptions;
+}): Promise<never> {
   const checks: Check[] = [];
   const check = (name: string, ok: boolean, detail: unknown): void => {
     checks.push({ name, ok, detail: JSON.stringify(detail) });
@@ -76,7 +81,7 @@ export async function runE2E(options: { path: string; scenarios: Scenario[] }): 
     browser = await launchBrowser();
     console.log(`navegador: ${browser.browserType().name()} ${browser.version()}`);
 
-    const page = await browser.newPage({ viewport: { width: 1280, height: 760 } });
+    const page = await browser.newPage(options.pageOptions ?? { viewport: { width: 1280, height: 760 } });
     const pageErrors: string[] = [];
     page.on('pageerror', (e) => pageErrors.push(String(e)));
     // the first load compiles the app on the fly: give a busy machine (or a dev

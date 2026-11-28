@@ -58,6 +58,34 @@ function setDifficulty(value: Difficulty): void {
   }
 }
 
+let triedAutoFullscreen = false;
+
+/**
+ * Phones held sideways lose part of the game under the browser bar (#9).
+ * The first time a touch player starts a level, go fullscreen: it has to
+ * happen inside that tap (browsers only allow it from a user gesture). Once
+ * per session, so a player who leaves fullscreen is not pulled back in; an
+ * installed app (Home Screen) is already fullscreen and is left alone.
+ */
+function enterFullscreenOnFirstPlay(): void {
+  if (triedAutoFullscreen || !document.body.classList.contains('touch')) return;
+  triedAutoFullscreen = true;
+  const installed = window.matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches;
+  const doc = document as Document & { webkitFullscreenElement?: Element | null };
+  if (installed || doc.fullscreenElement || doc.webkitFullscreenElement) return;
+  const root = document.documentElement;
+  if (!root.requestFullscreen) return; // iPhone Safari: Home Screen is the way (see toggleFullscreen)
+  root
+    .requestFullscreen({ navigationUI: 'hide' })
+    .then(() => {
+      const orientation = screen.orientation as ScreenOrientation & { lock?: (o: 'landscape') => Promise<void> };
+      return orientation.lock?.('landscape');
+    })
+    .catch(() => {
+      /* refused or unsupported: the fullscreen button stays available */
+    });
+}
+
 async function toggleFullscreen(): Promise<void> {
   const root = document.documentElement as HTMLElement & {
     webkitRequestFullscreen?: () => void;
@@ -148,6 +176,7 @@ const actions: UIActions = {
     startLevel(index);
   },
   begin: () => {
+    enterFullscreenOnFirstPlay();
     game.beginPlay();
     ui.showHUD();
   },
