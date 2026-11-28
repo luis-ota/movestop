@@ -927,3 +927,205 @@ describe('DuelClient — disconnect and reconnect', () => {
     expect(FakeWebSocket.instances).toHaveLength(1);
   });
 });
+
+describe('DuelClient — bounded matchmaking retry', () => {
+  it('keeps one deadline across repeated admission and drain notices', () => {
+    spyOn(Math, 'random').mockReturnValue(0);
+    const { client } = makeClient();
+    const first = joinedSession(client);
+    first.receive({ t: 'queue', room: 'OLD123', players: 1 });
+    // Normal matchmaking before the first drain has no retry deadline.
+    clock.advance(90_000);
+    expect(client.status).toBe('queued');
+    first.receive({ t: 'error', code: 'SERVER_DRAINING', message: 'Restarting' });
+    clock.advance(250);
+    const second = lastSocket();
+    second.open();
+    second.receive({ t: 'welcome', id: 'two', room: 'NEW123', side: 0 });
+    second.receive({ t: 'queue', room: 'NEW123', players: 1 });
+    clock.advance(30_000);
+    second.receive({ t: 'error', code: 'SERVER_DRAINING', message: 'Restarting' });
+    clock.advance(500);
+    const third = lastSocket();
+    third.open();
+    third.receive({ t: 'welcome', id: 'three', room: 'NEW456', side: 0 });
+    third.receive({ t: 'queue', room: 'NEW456', players: 1 });
+    clock.advance(29_249);
+    expect(client.status).toBe('queued');
+    clock.advance(1);
+    expect(client.status).toBe('closed');
+    expect(third.readyState).toBe(FakeWebSocket.CLOSED);
+    expect(FakeWebSocket.instances).toHaveLength(3);
+    clock.advance(60_000);
+    expect(FakeWebSocket.instances).toHaveLength(3);
+    client.connect('New attempt');
+    const independent = lastSocket();
+    independent.open();
+    expect(independent.messages('join')).toHaveLength(1);
+    independent.receive({ t: 'welcome', id: 'four', room: 'NEW789', side: 0 });
+    independent.receive({ t: 'queue', room: 'NEW789', players: 1 });
+    clock.advance(60_000);
+    expect(client.status).toBe('queued');
+    client.leave();
+  });
+
+  it('clears the deadline on cancellation or an actual match', () => {
+    spyOn(Math, 'random').mockReturnValue(0);
+    const { client } = makeClient();
+    client.connect('Akira');
+    lastSocket().remoteClose();
+    clock.advance(250);
+    let ws = lastSocket();
+    ws.open();
+    ws.receive({ t: 'welcome', id: 'a', room: 'ABC123', side: 0 });
+    client.leave();
+    clock.advance(60_000);
+    expect(client.status).toBe('closed');
+
+    client.connect('Akira');
+    lastSocket().remoteClose();
+    clock.advance(250);
+    ws = lastSocket();
+    ws.open();
+    ws.receive({ t: 'welcome', id: 'b', room: 'DEF456', side: 0 });
+    ws.receive({ t: 'matched', room: 'DEF456', side: 0, opponent: 'Bia' });
+    clock.advance(60_000);
+    expect(client.status).toBe('matched');
+    expect(ws.readyState).toBe(FakeWebSocket.OPEN);
+    client.leave();
+  });
+
+  it('does not replay a join when the deadline expires before an acknowledgement', () => {
+    spyOn(Math, 'random').mockReturnValue(0);
+    const { client, log } = makeClient();
+    client.connect('Akira');
+    lastSocket().remoteClose();
+    clock.advance(250);
+    const ws = lastSocket();
+    ws.open();
+    expect(ws.messages('join')).toHaveLength(1);
+    clock.advance(59_750);
+    ws.receive({ t: 'matched', room: 'ABC123', side: 0, opponent: 'Bia' });
+    clock.advance(60_000);
+    expect(client.status).toBe('closed');
+    expect(log.matched).toHaveLength(0);
+    expect(FakeWebSocket.instances).toHaveLength(2);
+  });
+
+  it('bounds an initial handshake that never opens or closes', () => {
+    const { client } = makeClient();
+    client.connect('Akira');
+    const stalled = lastSocket();
+    clock.advance(8000);
+    expect(stalled.readyState).toBe(FakeWebSocket.CLOSED);
+    expect(client.status).toBe('reconnecting');
+    clock.advance(60_000);
+    expect(client.status).toBe('closed');
+    expect(clock.pending()).toBe(0);
+  });
+
+  it('retries rejected handshakes with backoff, one join per socket, and no replayed actions', async () => {
+    spyOn(Math, 'random').mockReturnValue(0);
+    const { client } = makeClient();
+    client.connect('Akira');
+    const first = lastSocket();
+    first.remoteClose();
+    expect(client.status).toBe('reconnecting');
+    client.quickMatch();
+    clock.advance(249);
+    expect(FakeWebSocket.instances).toHaveLength(1);
+    clock.advance(1);
+    const second = lastSocket();
+    second.onerror?.({});
+    second.remoteClose();
+    clock.advance(499);
+    expect(FakeWebSocket.instances).toHaveLength(2);
+    clock.advance(1);
+    const third = lastSocket();
+    client.action('shoot');
+    third.open();
+    third.receive({ t: 'welcome', id: 'new', room: 'NEW123', side: 0 });
+    await flush();
+    expect(third.messages('join')).toHaveLength(1);
+    expect(third.messages('action')).toHaveLength(0);
+    client.leave();
+  });
+
+  it('requeues a waiting quick match after an explicit drain notice and ignores stale frames', () => {
+    spyOn(Math, 'random').mockReturnValue(0);
+    const { client } = makeClient();
+    const old = joinedSession(client);
+    old.receive({ t: 'queue', room: 'OLD123', players: 1 });
+    old.receive({ t: 'error', code: 'SERVER_DRAINING', message: 'Restarting' });
+    expect(client.status).toBe('reconnecting');
+    expect(old.closeCalls).toHaveLength(1);
+    old.remoteClose();
+    clock.advance(250);
+    const replacement = lastSocket();
+    old.receive({ t: 'matched', room: 'OLD123', side: 0, opponent: 'Ghost' });
+    replacement.open();
+    expect(replacement.messages('join')).toHaveLength(1);
+    expect(client.status).toBe('reconnecting');
+    replacement.receive({ t: 'welcome', id: 'new', room: 'NEW123', side: 0 });
+    replacement.receive({ t: 'queue', room: 'NEW123', players: 1 });
+    expect(client.room).toBe('NEW123');
+    expect(client.status).toBe('queued');
+    client.leave();
+  });
+
+  it('cancels a retry and closes an in-flight handshake at the deadline', () => {
+    const { client } = makeClient();
+    client.connect('Akira');
+    lastSocket().remoteClose();
+    client.leave();
+    clock.advance(60_000);
+    expect(FakeWebSocket.instances).toHaveLength(1);
+    expect(client.status).toBe('closed');
+
+    client.connect('Akira');
+    lastSocket().remoteClose();
+    clock.advance(10_000);
+    const pending = lastSocket();
+    expect(pending.readyState).toBe(FakeWebSocket.CONNECTING);
+    clock.advance(50_000);
+    expect(client.status).toBe('closed');
+    expect(pending.readyState).toBe(FakeWebSocket.CLOSED);
+    expect(clock.pending()).toBe(0);
+  });
+
+  it('never retries an ambiguous post-join disconnect or an active match', () => {
+    const { client } = makeClient();
+    const first = openSession(client);
+    first.remoteClose();
+    clock.advance(60_000);
+    expect(FakeWebSocket.instances).toHaveLength(1);
+    client.connect('Akira');
+    const active = lastSocket();
+    active.open();
+    active.receive({ t: 'matched', room: 'ABC123', side: 0, opponent: 'Bia' });
+    active.receive({ t: 'error', code: 'SERVER_DRAINING', message: 'Restarting' });
+    active.remoteClose();
+    clock.advance(60_000);
+    expect(FakeWebSocket.instances).toHaveLength(2);
+    expect(client.status).toBe('closed');
+  });
+
+  it('does not retry private room requests or ordinary join errors', () => {
+    const { client } = makeClient();
+    client.connect('Akira');
+    client.joinRoom('ABC123');
+    const ws = lastSocket();
+    ws.open();
+    ws.receive({ t: 'error', code: 'SERVER_DRAINING', message: 'Restarting' });
+    ws.remoteClose();
+    clock.advance(60_000);
+    expect(FakeWebSocket.instances).toHaveLength(1);
+    client.connect('Akira');
+    const next = lastSocket();
+    next.open();
+    next.receive({ t: 'error', code: 'SERVER_FULL', message: 'Full' });
+    next.remoteClose();
+    clock.advance(60_000);
+    expect(FakeWebSocket.instances).toHaveLength(2);
+  });
+});

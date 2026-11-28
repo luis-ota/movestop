@@ -299,6 +299,7 @@ export class OnlineUI {
 
   showQueue(room: string, players: number): void {
     this.clearCopyTimer();
+    this.queueCopy.disabled = false;
     this.queueCopy.textContent = 'Copiar';
     this.queueCopy.classList.remove('is-copied');
     this.room = typeof room === 'string' ? room.trim() : '';
@@ -320,6 +321,14 @@ export class OnlineUI {
       matched ? 'O duelo vai começar.' : 'Compartilhe o código. O duelo começa quando o segundo jogador entrar.',
     );
     this.activate('queue', this.queue);
+  }
+
+  showRetryQueue(): void {
+    this.showQueue('', 0);
+    this.queueCopy.disabled = true;
+    setText(this.queueWaitTitle, 'Reconnecting');
+    setText(this.queueWaitSuffix, '…');
+    setText(this.query('.online-queue-sub'), 'The server is restarting or unavailable. Waiting to retry matchmaking.');
   }
 
   showDuel(): void {

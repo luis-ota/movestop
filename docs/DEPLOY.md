@@ -13,7 +13,35 @@
 | DNS | `A movestop.wired.rs -> 163.176.60.23`, **proxied** (Cloudflare) |
 
 O app é um único processo Bun: serve o `dist/` estático e o WebSocket `/ws` na mesma porta.
-Salas são em memória; reiniciar o container encerra partidas em andamento.
+Rooms are in memory and cannot migrate to a replacement process. Graceful shutdown
+allows existing matches up to 25 seconds to finish; a forced stop can interrupt them.
+
+### Drain and proxy behavior
+
+On SIGTERM/SIGINT the old process reports `/healthz` as 503, rejects new WebSocket
+upgrades with 503 and `Retry-After: 5`, and tells existing waiting clients to
+reconnect. After the first retry begins, quick-match clients retry locally for
+at most 60 continuous seconds, including any subsequent waiting, with jittered
+backoff and cancellation. Normal initial waiting before a retry is not timed.
+Private room requests and active matches are not
+automatically retried. Existing matched sockets continue until their room closes
+or the 25-second deadline expires; remaining rooms then close without a
+fabricated result. A graceful socket stop allows up to 500 ms for pending close
+frames, but delivery is not guaranteed. There is no persistent queue or room migration.
+
+The current production container inspection returned `StopTimeout=<nil>`; the
+Coolify application API did not expose a stop-grace field. The actual timeout
+used by Coolify's stop command remains unverified. This is an operational blocker
+to guaranteeing the 25-second drain. Configure and verify an effective stop
+grace period exceeding 25.5 seconds (at least 30 seconds) before relying on it.
+Traefik
+may stop routing new requests to an unhealthy backend, but existing upgraded
+connections depend on the actual proxy and deployment configuration. Whether
+Coolify overlaps containers and preserves those connections has not been
+verified. A new process starts with no rooms; do not run multiple independently
+routed replicas as a substitute for shared room routing. Plan deploys for low
+activity and verify behavior in a controlled environment before promising
+uninterrupted games.
 
 ## CI/CD (instabox)
 

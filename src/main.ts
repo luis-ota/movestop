@@ -357,6 +357,11 @@ function createDuelClient(): DuelClient {
   const client = new DuelClient(duelUrl(), {
     onStatus: (status, detail) => {
       if (generation !== duelGeneration) return;
+      if (status === 'reconnecting') {
+        lastRoomCode = null;
+        onlineUI?.showRetryQueue();
+        return;
+      }
       if (status === 'closed') {
         if (duelResultShown) return;
         if (duelActive) {
