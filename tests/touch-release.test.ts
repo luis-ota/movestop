@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { UI } from '../src/ui/ui';
+import { TouchFireSources } from '../src/ui/mobile-controls';
 
 test('actual touch pad release, cancel and UI reset explicitly release aim', () => {
   const handlers = new Map<string, (event: any) => void>();
@@ -9,17 +10,20 @@ test('actual touch pad release, cancel and UI reset explicitly release aim', () 
     addEventListener: (name: string, callback: (event: any) => void) => handlers.set(name, callback),
   };
   const ring = { style: { left: '', top: '' }, querySelector: () => ({ style: { transform: '' } }) };
+  const mode = { setAttribute() {}, addEventListener() {}, textContent: '' };
+  const hint = { textContent: '' };
   const root = {
-    querySelector: (selector: string) => selector === '#touch-aim' ? element : selector === '.aim-stick' ? ring : null,
+    querySelector: (selector: string) => selector === '#touch-aim' ? element : selector === '.aim-stick' ? ring : selector === '.touch-fire-mode' ? mode : selector === '.aim-hint' ? hint : null,
     querySelectorAll: () => [],
   };
   const calls: unknown[][] = [];
   const ui = Object.create(UI.prototype) as any;
-  Object.assign(ui, { root, touchAimId: -1, touchMoveId: -1, actions: {
+  Object.assign(ui, { root, dragToFire: false, touchAimId: -1, touchMoveId: -1, actions: {
     touchMove: (...args: unknown[]) => calls.push(['move', ...args]),
     touchAim: (...args: unknown[]) => calls.push(['aim', ...args]),
     touchFire: (...args: unknown[]) => calls.push(['fire', ...args]),
   } });
+  ui.touchFireSources = new TouchFireSources((on) => ui.actions.touchFire(on));
   const previous = globalThis.window;
   Object.assign(globalThis, { window: { innerWidth: 1000, innerHeight: 500 } });
   try {
@@ -29,7 +33,7 @@ test('actual touch pad release, cancel and UI reset explicitly release aim', () 
       handlers.get('pointerdown')!(event);
       calls.length = 0;
       handlers.get(end)!(event);
-      expect(calls).toEqual([['fire', false], ['aim', 0, 0, false]]);
+      expect(calls).toEqual([['aim', 0, 0, false]]);
     }
     calls.length = 0;
     ui.resetTouch();

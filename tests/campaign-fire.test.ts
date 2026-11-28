@@ -30,6 +30,26 @@ test('quick tap fires immediately using the latest aim without a frame', () => {
   expect(g.player.ammo).toBe(9);
   expect(g.player.fireCd).toBe(0.2);
   expect(g.player.angle).toBeCloseTo(Math.PI / 2);
+  expect(g.touchAim.active).toBe(true);
+  expect(g.touchFire).toBe(false);
+});
+
+test('releasing touch aim preserves controller aim and firing without another attempt', () => {
+  const { g, campaign, attempts } = setup();
+  campaign.setAim('controller', 1, 0);
+  campaign.setAim('touch', 0, 1);
+  campaign.setFire('touch', true);
+  campaign.setFire('controller', true);
+  campaign.setAim('touch', 0, 0);
+  expect(g.touchAim.active).toBe(true);
+  expect(g.touchAim.x).toBe(1);
+  expect(g.touchFire).toBe(true);
+  campaign.setFire('touch', false);
+  expect(g.touchFire).toBe(true);
+  campaign.setFire('controller', false);
+  expect(g.touchFire).toBe(false);
+  expect(g.touchAim.active).toBe(true);
+  expect(attempts()).toBe(1);
 });
 
 test('aggregate edge fires once, held ticks respect cooldown, releases never shoot', () => {

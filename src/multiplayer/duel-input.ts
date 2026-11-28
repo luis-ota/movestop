@@ -31,6 +31,7 @@ export class DuelInput {
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onBlur);
+    window.addEventListener('focusin', this.clearKeyboard);
     window.addEventListener('pointermove', this.onPointerMove);
     window.addEventListener('pointerdown', this.onPointerDown);
     window.addEventListener('pointerup', this.onPointerUp);
@@ -44,6 +45,7 @@ export class DuelInput {
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.onBlur);
+    window.removeEventListener('focusin', this.clearKeyboard);
     window.removeEventListener('pointermove', this.onPointerMove);
     window.removeEventListener('pointerdown', this.onPointerDown);
     window.removeEventListener('pointerup', this.onPointerUp);
@@ -83,6 +85,11 @@ export class DuelInput {
   clearSource(source: InputSource): void {
     this.sources.clear(source);
   }
+
+  clearKeyboard = (): void => {
+    this.keys.clear();
+    this.sources.clear('keyboard');
+  };
 
   releaseInputs(): void {
     this.keys.clear();

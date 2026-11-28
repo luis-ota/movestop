@@ -6,7 +6,7 @@ import { BossAvatar } from '../src/game/voxel';
 // Exercise the real Game prototype without constructing WebGL, DOM or a server.
 function encounter() {
   const game: any = Object.create(Game.prototype);
-  Object.defineProperty(game, 'clockmakerReducedMotion', { value: false, configurable: true });
+  Object.defineProperty(game, 'reduceMotion', { value: false, configurable: true });
   const noop = () => {};
   const avatar = { group: new THREE.Group(), animate: noop, setCharge: noop, setVulnerable: noop, flash: noop, dispose: noop };
   const boss: any = {
@@ -106,7 +106,7 @@ describe('Clockmaker production integration', () => {
     game.realTime = 2;
     game.updateBoss(0, 0.1);
     expect((aura.material as THREE.MeshBasicMaterial).opacity).not.toBe(animated);
-    Object.defineProperty(game, 'clockmakerReducedMotion', { value: true, configurable: true });
+    Object.defineProperty(game, 'reduceMotion', { value: true, configurable: true });
     game.updateBoss(0, 0.1);
     expect((aura.material as THREE.MeshBasicMaterial).opacity).toBe(0.8);
     game.realTime = 3;
@@ -117,6 +117,27 @@ describe('Clockmaker production integration', () => {
     boss.windup = 2;
     game.updateBoss(0, 0.1);
     expect(aura.visible).toBe(false);
+  });
+
+  test('local reduced motion keeps both boss opening visuals steady with system motion enabled', () => {
+    const { game, boss } = encounter();
+    delete game.reduceMotion;
+    game.reducedMotionMedia = { matches: false };
+    const previous = globalThis.document;
+    Object.defineProperty(globalThis, 'document', { configurable: true, value: { documentElement: { classList: { contains: (name: string) => name === 'accessibility-reduced-motion' } } } });
+    try {
+      const opacity: number[] = [];
+      boss.avatar.setVulnerable = (_visible: boolean, value: number) => opacity.push(value);
+      boss.recovery = 2;
+      game.updateBoss(0, 0.1);
+      game.realTime = 3;
+      game.updateBoss(0, 0.1);
+      expect(opacity).toEqual([0.8, 0.8]);
+      expect(boss.opening.material.opacity).toBe(0.8);
+    } finally {
+      if (previous === undefined) Reflect.deleteProperty(globalThis, 'document');
+      else Object.defineProperty(globalThis, 'document', { configurable: true, value: previous });
+    }
   });
 
   test('real damage transition and death remove only owned attacks', () => {

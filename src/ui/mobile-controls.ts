@@ -66,34 +66,6 @@ export function bindTouchLifecycle(win: EventTarget, doc: EventTarget & { hidden
   doc.addEventListener('visibilitychange', () => { if (doc.hidden) reset(); });
 }
 
-/** Adapts touch aim and fire to the existing campaign API without sharing ownership. */
-export class CampaignTouchAdapter {
-  private aim: { x: number; z: number } | null = null;
-  private firing = false;
-  private direction = { x: 0, z: -1 };
-  constructor(private readonly game: { setTouchAim(x: number, z: number, fire?: boolean): void; setTouchFire(on: boolean): void }) {}
-  updateDirection(x: number, z: number): void { if (!this.aim) this.direction = { x, z }; }
-  setAim(x: number, z: number): void {
-    this.aim = x || z ? { x, z } : null;
-    if (this.aim) {
-      this.direction = this.aim;
-      this.game.setTouchAim(x, z, false);
-      if (this.firing) this.game.setTouchFire(true);
-    } else {
-      this.game.setTouchFire(false);
-      if (this.firing) this.game.setTouchFire(true);
-    }
-  }
-  setFire(on: boolean): void {
-    this.firing = on;
-    if (on) this.game.setTouchAim(this.direction.x, this.direction.z, true);
-    else {
-      this.game.setTouchFire(false);
-      if (this.aim) this.game.setTouchAim(this.aim.x, this.aim.z, false);
-    }
-  }
-}
-
 /** Keep firing until every independent input source has released. */
 export class TouchFireSources {
   private button = false;

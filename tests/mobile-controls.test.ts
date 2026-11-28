@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'bun:test';
-import { bindTouchLifecycle, CampaignTouchAdapter, cooldownFeedback, duelTouchHud, emptyTouchHud, renderTouchHud, TouchFireSources, loadDragToFire, saveDragToFire } from '../src/ui/mobile-controls';
+import { bindTouchLifecycle, cooldownFeedback, duelTouchHud, emptyTouchHud, renderTouchHud, TouchFireSources, loadDragToFire, saveDragToFire } from '../src/ui/mobile-controls';
+import { CampaignInput } from '../src/game/campaign-input';
+import { UI } from '../src/ui/ui';
 import type { DuelSnapshot } from '../src/shared/duel';
 
 describe('mobile controls', () => {
@@ -55,17 +57,20 @@ describe('mobile controls', () => {
     const game = {
       setTouchAim(x: number, z: number, fire = false) {
         if (x || z) { state.aim = true; state.x = x; state.z = z; if (fire) state.shots++; }
+        else state.aim = false;
         state.firing = fire;
       },
-      setTouchFire(on: boolean) { state.firing = on; if (!on) state.aim = false; },
+      setTouchFire(on: boolean) { state.firing = on; },
+      setTouchMove() {}, setPointerAimActive() {}, setPointerPosition() {},
+      inputShoot() { state.shots++; },
     };
-    const adapter = new CampaignTouchAdapter(game);
-    adapter.setAim(1, 0);
-    adapter.setFire(true);
-    adapter.setFire(false);
+    const adapter = new CampaignInput(game);
+    adapter.setAim('touch', 1, 0);
+    adapter.setFire('touch', true);
+    adapter.setFire('touch', false);
     expect(state).toEqual({ aim: true, firing: false, x: 1, z: 0, shots: 1 });
-    adapter.setFire(true);
-    adapter.setAim(0, 0);
+    adapter.setFire('touch', true);
+    adapter.setAim('touch', 0, 0);
     expect(state.aim).toBe(false);
     expect(state.firing).toBe(true);
   });
@@ -120,5 +125,13 @@ describe('mobile controls', () => {
     expect(elements.get('.t-dash').status.textContent).toBe('Unavailable');
     renderTouchHud(root, emptyTouchHud());
     expect(elements.get('.t-parry').classes.has('cooldown-unknown')).toBe(true);
+    const ui = Object.create(UI.prototype) as UI;
+    Object.assign(ui, { root });
+    ui.updateDuelTouchHud(snapshot, 'local');
+    expect(ammo.textContent).toBe('3 ammo');
+    expect(elements.get('.t-fire').status.textContent).toBe('Unavailable');
+    ui.clearTouchHud();
+    expect(ammo.textContent).toBe('-- ammo');
+    expect(elements.get('.t-dash').status.textContent).toBe('Unavailable');
   });
 });

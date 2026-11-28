@@ -45,6 +45,40 @@ class FakeWindow {
 const makeEvent = (type: string, init: KeyboardEventInit) => new FakeKey(type, init) as unknown as KeyboardEvent;
 
 describe('keyboard mapping dispatch', () => {
+  test('remapped keyboard release on focus preserves controller and touch duel sources', () => {
+    const win = new FakeWindow();
+    const original = globalThis.window;
+    Object.defineProperty(globalThis, 'window', { configurable: true, value: win });
+    try {
+      const moves: number[][] = [];
+      const fires: boolean[] = [];
+      const client = { setAim() {}, setMove(x: number, z: number) { moves.push([x, z]); }, action() {}, setFiring(on: boolean) { fires.push(on); } };
+      const game = { setDuelAim() {}, setDuelMove() {}, duelLocalAction() {}, setDuelFiring() {} };
+      const input = new DuelInput(client as unknown as DuelClient, game as unknown as Game);
+      input.attach();
+      installKeyboardMapping(win as unknown as Window, () => 'duel', () => ({ ...DEFAULT_KEYS, up: 'KeyZ' }), makeEvent);
+      win.dispatchEvent(new FakeKey('keydown', { code: 'KeyZ' }));
+      expect(moves.at(-1)).toEqual([0, -1]);
+      input.setMove(1, 0, 'controller');
+      input.setFiring(true, 'touch');
+      input.setFiring(true, 'controller');
+      const focus = new FakeKey('focusin');
+      focus.target = { tagName: 'INPUT' } as unknown as EventTarget;
+      win.dispatchEvent(focus);
+      expect(moves.at(-1)).toEqual([1, 0]);
+      expect(fires.at(-1)).toBe(true);
+      input.setFiring(false, 'touch');
+      expect(fires.at(-1)).toBe(true);
+      input.setFiring(false, 'controller');
+      expect(fires.at(-1)).toBe(false);
+      input.clearSource('controller');
+      expect(moves.at(-1)).toEqual([0, 0]);
+      input.detach();
+    } finally {
+      if (original === undefined) Reflect.deleteProperty(globalThis, 'window');
+      else Object.defineProperty(globalThis, 'window', { configurable: true, value: original });
+    }
+  });
   test('focused HUD controls retain native keys in campaign, duel and global handlers', () => {
     const win = new FakeWindow();
     const original = globalThis.window;
