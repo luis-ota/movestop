@@ -448,22 +448,33 @@ export const ENEMY_DEFS: Record<EnemyType, EnemyDef> = {
       approachSpeed: [2.1, 2.8],
       stillCreep: 0.8,
       attackCooldown: { easy: [2.2, 1.5], hard: [1.8, 1.1], impossible: [1.1, 0.5] },
+      // up close he cuts again quickly on every difficulty (#13)
+      meleeCooldown: { easy: [0.6, 0.45], hard: [0.45, 0.32], impossible: [0.3, 0.2] },
       meleeRange: 2.4,
       shurikenRange: 9,
       fleeSpeed: 1.8,
       throwOffset: 1.3,
       // recovery = the vulnerable "stun" after the heavy cut (world time)
       heavy: { windup: [1.0, 0.6], range: 2.9, halfArc: 1.05, recovery: [2.0, 1.4] },
-      quickcut: { windup: 0.32, length: 3.4, width: 0.8, recovery: 0.35 },
+      quickcut: { windup: 0.32, length: 3.4, width: 0.8, recovery: 0.35, speed: 18 },
       shuriken: { windup: [0.42, 0.26], count: [3, 5], spread: 0.32, speed: [10, 12.5] },
       arrows: { count: [3, 4], gap: [0.22, 0.14], speed: 15, lead: 0.06 },
       dash: { distance: 5.2, time: 0.28 },
       skyArrows: { count: [0, 3], radius: 0.95, fuse: 0.9, spacing: 2.6, lead: 0.25 },
-      combo: {
+      // the dash: charge (the player's reaction time), then a real run (#13)
+      rush: {
         minRange: 3.2,
         maxRange: 8,
+        windup: { easy: 0.85, hard: 0.75, impossible: 0.7 },
+        cooldown: { easy: 5, hard: 4, impossible: 3.5 },
+        speed: 13,
+        stopShort: 1.4,
+        reach: 1.7,
+        maxLength: 7,
+        width: 0.9,
+      },
+      combo: {
         cooldown: 6,
-        rush: { windup: 0.38, stopShort: 1.4, reach: 1.7, maxLength: 7, width: 0.9 },
         flank: { windup: 0.2, angle: 0.42, speed: 12 },
       },
     },

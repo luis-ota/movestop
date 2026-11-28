@@ -258,8 +258,9 @@ interface RoninState {
    * stalk: walking in, choosing attacks · windup: an attack charging (world time)
    * recover: after the heavy cut, the only state where hits land
    * dash: thrown back by a hit · volley: firing arrows after the dash
+   * run: travelling a dash or a quick cut along its lane (world time, #13)
    */
-  mode: 'stalk' | 'windup' | 'recover' | 'dash' | 'volley';
+  mode: 'stalk' | 'windup' | 'recover' | 'dash' | 'volley' | 'run';
   attack: RoninAttack | null;
   last: RoninAttack | null;
   timer: number;
@@ -276,6 +277,12 @@ interface RoninState {
   comboCd: number;
   /** length of the current rush, set when it starts */
   rushLength: number;
+  /** world seconds before the sword is ready again (short: #13) */
+  meleeCd: number;
+  /** world seconds before the next dash */
+  rushCd: number;
+  /** the run in progress: metres left, its speed, lane width and blade reach */
+  run: { left: number; speed: number; width: number; reach: number; hit: boolean; ghost: number; then: 'combo' | 'quickcut' };
   marks: RoninMarks;
 }
 
@@ -2799,6 +2806,9 @@ export class Game {
       queue: [],
       comboCd: tuning.combo.cooldown * 0.5,
       rushLength: 0,
+      meleeCd: 0,
+      rushCd: tuning.rush.cooldown[this.difficulty.id] * 0.5,
+      run: { left: 0, speed: 0, width: 0, reach: 0, hit: false, ghost: 0, then: 'combo' },
       marks: this.buildRoninMarks(tuning, color, x, z),
     };
   }
@@ -2899,6 +2909,8 @@ export class Game {
       case 'stalk': {
         r.cooldown = Math.max(0, r.cooldown - simDt);
         r.comboCd = Math.max(0, r.comboCd - simDt);
+        r.meleeCd = Math.max(0, r.meleeCd - simDt);
+        r.rushCd = Math.max(0, r.rushCd - simDt);
         e.avatar.setCharge(0);
         const stillDt = r.phase === 2 ? Math.max(0, realDt - simDt) : 0;
         if (dist > t.meleeRange * 0.85) {
@@ -2912,10 +2924,22 @@ export class Game {
           e.angle = angleLerp(e.angle, targetAngle, Math.min(1, stillDt * 3));
           e.avatar.group.rotation.y = e.angle;
         }
-        if (r.cooldown > 0 || !see) break;
+        if (!see) break;
         const awaySpeed = p.vx * dirX + p.vz * dirZ; // dir points from him to the player
-        const comboReady = this.difficulty.id === 'impossible' && r.comboCd <= 0;
-        const choice = chooseRoninAttack({ dist, phase: r.phase, awaySpeed, last: r.last, roll: Math.random(), comboReady }, t);
+        const choice = chooseRoninAttack(
+          {
+            dist,
+            phase: r.phase,
+            awaySpeed,
+            last: r.last,
+            roll: Math.random(),
+            meleeReady: r.meleeCd <= 0,
+            rangedReady: r.cooldown <= 0,
+            rushReady: r.rushCd <= 0,
+            comboReady: this.difficulty.id === 'impossible' && r.comboCd <= 0,
+          },
+          t,
+        );
         if (choice === 'combo') {
           r.queue = [...COMBO_FOLLOWUP];
           r.comboCd = t.combo.cooldown;
@@ -2944,6 +2968,7 @@ export class Game {
           // like every other committed attack, breaking line of sight cancels it
           r.mode = 'stalk';
           r.cooldown = 0.4;
+          r.meleeCd = 0.4;
           r.queue.length = 0;
           this.hideRoninAttackMarks(r);
           e.avatar.setCharge(0);
@@ -2955,12 +2980,12 @@ export class Game {
       case 'recover': {
         r.timer -= simDt;
         e.avatar.setCharge(0);
-        if (r.timer <= 0) {
-          r.mode = 'stalk';
-          r.cooldown = this.roninCooldown(r);
-        }
+        if (r.timer <= 0) this.endRoninAttack(r);
         break;
       }
+      case 'run':
+        this.updateRoninRun(e, r, simDt);
+        break;
       case 'dash': {
         r.timer -= simDt;
         const speed = t.dash.distance / t.dash.time;
@@ -2984,8 +3009,7 @@ export class Game {
         r.volleyLeft--;
         r.timer = byPhase(t.arrows.gap, r.phase);
         if (r.volleyLeft <= 0) {
-          r.mode = 'stalk';
-          r.cooldown = this.roninCooldown(r);
+          this.endRoninAttack(r);
           this.hideRoninAttackMarks(r);
         }
         break;
@@ -2998,6 +3022,17 @@ export class Game {
     return byPhase(r.tuning.attackCooldown[this.difficulty.id], r.phase);
   }
 
+  /**
+   * Back to stalking after an attack: the pause before his next ranged attack
+   * or dash, and the much shorter one before the sword (#13). `floor` keeps a
+   * minimum for both (the quick cut's recovery).
+   */
+  private endRoninAttack(r: RoninState, floor = 0): void {
+    r.mode = 'stalk';
+    r.cooldown = Math.max(floor, this.roninCooldown(r));
+    r.meleeCd = Math.max(floor, byPhase(r.tuning.meleeCooldown[this.difficulty.id], r.phase));
+  }
+
   private startRoninAttack(e: Enemy, r: RoninState, attack: RoninAttack, aim: number): void {
     const t = r.tuning;
     const windupMult = Math.max(0.75, this.difficulty.enemyWindupMult);
@@ -3006,15 +3041,15 @@ export class Game {
         ? byPhase(t.heavy.windup, r.phase)
         : attack === 'quickcut'
           ? t.quickcut.windup
-          : attack === 'rush'
-            ? t.combo.rush.windup
-            : attack === 'flank'
-              ? t.combo.flank.windup
-              : byPhase(t.shuriken.windup, r.phase);
+          : attack === 'flank'
+            ? t.combo.flank.windup
+            : byPhase(t.shuriken.windup, r.phase);
     r.mode = 'windup';
     r.attack = attack;
     r.aim = aim;
-    r.timer = windup * windupMult;
+    // the dash charge is the player's reaction time: per difficulty, never shortened (#13)
+    r.timer = attack === 'rush' ? t.rush.windup[this.difficulty.id] : windup * windupMult;
+    if (attack === 'rush') r.rushCd = t.rush.cooldown[this.difficulty.id];
     r.timerMax = r.timer;
     this.hideRoninAttackMarks(r);
     if (attack === 'heavy') {
@@ -3026,8 +3061,8 @@ export class Game {
       r.marks.quick.visible = true;
       r.marks.quick.rotation.y = aim;
       // the lane is built at the quick cut's size; stretch it to this rush
-      const widthScale = attack === 'rush' ? t.combo.rush.width / t.quickcut.width : 1;
-      const reach = attack === 'rush' ? t.combo.rush.reach : 0;
+      const widthScale = attack === 'rush' ? t.rush.width / t.quickcut.width : 1;
+      const reach = attack === 'rush' ? t.rush.reach : 0;
       r.marks.quick.scale.set(widthScale, 1, (r.rushLength + reach) / t.quickcut.length);
     } else if (attack === 'flank') {
       this.showRoninLanes(r, aim, 2, t.combo.flank.angle * 2);
@@ -3054,7 +3089,8 @@ export class Game {
     const p = this.player!;
     const t = r.tuning;
     const attack = r.attack;
-    this.hideRoninAttackMarks(r);
+    // a run keeps its lane on the ground while he travels it
+    if (attack !== 'quickcut' && attack !== 'rush') this.hideRoninAttackMarks(r);
     e.avatar.setCharge(0);
     r.last = attack;
     r.attack = null;
@@ -3076,15 +3112,12 @@ export class Game {
     }
 
     if (attack === 'quickcut') {
-      this.roninRush(e, r, t.quickcut.length, t.quickcut.width);
-      r.mode = 'stalk';
-      r.cooldown = Math.max(t.quickcut.recovery, this.roninCooldown(r));
+      this.startRoninRun(e, r, t.quickcut.length, t.quickcut.speed, t.quickcut.width, 0, 'quickcut');
       return;
     }
 
     if (attack === 'rush') {
-      this.roninRush(e, r, r.rushLength, t.combo.rush.width, t.combo.rush.reach);
-      this.nextRoninComboStep(e, r);
+      this.startRoninRun(e, r, r.rushLength, t.rush.speed, t.rush.width, t.rush.reach, 'combo');
       return;
     }
 
@@ -3097,36 +3130,89 @@ export class Game {
 
     // shurikens: one fan, every star parryable
     this.fireRoninProjectile(e, 'shuriken');
-    r.mode = 'stalk';
-    r.cooldown = this.roninCooldown(r);
+    this.endRoninAttack(r);
   }
 
   /**
-   * A straight dash along the locked aim: anything on the path he travelled,
-   * plus `reach` of blade past where he stopped, is cut.
+   * The dash and the quick cut are runs (#13): he travels the lane at `speed`
+   * in world time, so the player sees him coming, can sidestep, and stopping
+   * freezes him mid-run. He used to cover the whole lane in a single frame.
    */
-  private roninRush(e: Enemy, r: RoninState, length: number, width: number, reach = 0): void {
+  private startRoninRun(
+    e: Enemy,
+    r: RoninState,
+    length: number,
+    speed: number,
+    width: number,
+    reach: number,
+    then: 'combo' | 'quickcut',
+  ): void {
+    r.mode = 'run';
+    r.run = { left: length, speed, width, reach, hit: false, ghost: 0, then };
+    e.angle = r.aim;
+    e.avatar.group.rotation.y = e.angle;
+    this.fx.afterimage(e.x, e.z, r.aim, 0xff3b2e);
+    audio.dash();
+  }
+
+  /** One frame of a run: move, cut whoever is on the stretch just covered, finish with the blade. */
+  private updateRoninRun(e: Enemy, r: RoninState, simDt: number): void {
+    const run = r.run;
+    const t = r.tuning;
+    const step = Math.min(run.left, run.speed * simDt);
+    const dx = Math.sin(r.aim);
+    const dz = Math.cos(r.aim);
+    if (step > 0) {
+      const x0 = e.x;
+      const z0 = e.z;
+      this.moveEnemy(e, dx * step, dz * step);
+      const moved = Math.hypot(e.x - x0, e.z - z0);
+      run.left -= step;
+      if (!run.hit && this.playerOnSegment(x0, z0, e.x, e.z, run.width)) this.roninRunHit(e, run);
+      run.ghost -= simDt;
+      if (run.ghost <= 0) {
+        run.ghost = 0.05;
+        this.fx.afterimage(e.x, e.z, r.aim, 0xff3b2e);
+      }
+      // a wall ends the run early
+      if (moved < step * 0.5) run.left = 0;
+    }
+    // the lane shrinks behind him: its far end stays where it was marked
+    r.marks.quick.scale.z = Math.max(0.01, (run.left + run.reach) / t.quickcut.length);
+    if (run.left > 1e-4) return;
+
+    // the blade reaches past where he stopped
+    if (!run.hit && run.reach > 0 && this.playerOnSegment(e.x, e.z, e.x + dx * run.reach, e.z + dz * run.reach, run.width)) {
+      this.roninRunHit(e, run);
+    }
+    this.fx.slash(e.x, e.z, r.aim, 0xff3b2e, 1.8, false);
+    audio.slash(true);
+    this.hideRoninAttackMarks(r);
+    if (run.then === 'quickcut') this.endRoninAttack(r, t.quickcut.recovery);
+    else this.nextRoninComboStep(e, r);
+  }
+
+  private roninRunHit(e: Enemy, run: RoninState['run']): void {
+    run.hit = true;
+    if (!this.parriedRoninCut(e)) this.hitPlayer();
+  }
+
+  /** The player's body touches the segment (x0,z0)→(x1,z1) of the given width. */
+  private playerOnSegment(x0: number, z0: number, x1: number, z1: number, width: number): boolean {
     const p = this.player!;
-    const x0 = e.x;
-    const z0 = e.z;
-    this.moveEnemy(e, Math.sin(r.aim) * length, Math.cos(r.aim) * length);
-    const sx = e.x - x0 + Math.sin(r.aim) * reach;
-    const sz = e.z - z0 + Math.cos(r.aim) * reach;
+    const sx = x1 - x0;
+    const sz = z1 - z0;
     const len2 = sx * sx + sz * sz || 1e-6;
     const k = clamp(((p.x - x0) * sx + (p.z - z0) * sz) / len2, 0, 1);
-    const off = Math.hypot(p.x - (x0 + sx * k), p.z - (z0 + sz * k));
-    this.fx.slash(e.x, e.z, r.aim, 0xff3b2e, 1.8, false);
-    this.fx.afterimage(x0, z0, r.aim, 0xff3b2e);
-    audio.slash(true);
-    if (off < width / 2 + Game.PLAYER_RADIUS && !this.parriedRoninCut(e)) this.hitPlayer();
+    return Math.hypot(p.x - (x0 + sx * k), p.z - (z0 + sz * k)) < width / 2 + Game.PLAYER_RADIUS;
   }
 
   /** Chains the next combo attack, aimed at where the player is now; the heavy cut ends it. */
   private nextRoninComboStep(e: Enemy, r: RoninState): void {
     const next = r.queue.shift();
     if (!next) {
-      r.mode = 'stalk';
-      r.cooldown = this.roninCooldown(r);
+      // a plain dash (or the end of a combo): back to stalking, sword ready soon
+      this.endRoninAttack(r);
       return;
     }
     const p = this.player!;

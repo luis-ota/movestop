@@ -90,33 +90,70 @@ describe('ronin: segunda fase mais rápida', () => {
   });
 });
 
-describe('ronin: combo do Impossível', () => {
-  const mid = (t.combo.minRange + t.combo.maxRange) / 2;
+describe('ronin: espada de perto e dash para se aproximar (#13)', () => {
+  const mid = (t.rush.minRange + t.rush.maxRange) / 2;
 
-  it('abre o combo a média distância quando está pronto, mesmo com o jogador fugindo', () => {
-    expect(choose({ dist: mid, comboReady: true })).toBe('combo');
-    expect(choose({ dist: mid, comboReady: true, awaySpeed: 5 })).toBe('combo');
+  it('colado nele, corta assim que a espada está pronta, mesmo durante a pausa entre ataques', () => {
+    expect(choose({ dist: 1, meleeReady: true, rangedReady: false })).toBe('heavy');
+    expect(choose({ dist: 1, meleeReady: false })).toBeNull();
   });
 
-  it('sem combo pronto (ou fora do Impossível) segue o padrão de sempre', () => {
-    expect(choose({ dist: mid, comboReady: false })).toBeNull();
+  it('a espada volta rápido em todas as dificuldades, bem antes da pausa entre ataques', () => {
+    for (const d of ['easy', 'hard', 'impossible'] as const) {
+      for (const phase of [1, 2] as const) {
+        expect(byPhase(t.meleeCooldown[d], phase)).toBeLessThan(byPhase(t.attackCooldown[d], phase));
+        expect(byPhase(t.meleeCooldown[d], phase)).toBeLessThanOrEqual(0.6);
+      }
+    }
+  });
+
+  it('a média distância usa o dash em qualquer dificuldade, mesmo com o jogador fugindo', () => {
+    expect(choose({ dist: mid, rushReady: true })).toBe('rush');
+    expect(choose({ dist: mid, rushReady: true, awaySpeed: 5 })).toBe('rush');
+    // the pause after an attack also holds the dash back
+    expect(choose({ dist: mid, rushReady: true, rangedReady: false })).toBeNull();
+  });
+
+  it('sem dash pronto segue o padrão de antes', () => {
+    expect(choose({ dist: mid, rushReady: false })).toBeNull();
     expect(choose({ dist: mid, awaySpeed: t.fleeSpeed })).toBe('shuriken');
-    // too close or too far for the opening rush
-    expect(choose({ dist: 1, comboReady: true })).toBe('heavy');
-    expect(choose({ dist: t.combo.maxRange + 1, comboReady: true })).toBeNull();
+    expect(choose({ dist: t.rush.maxRange + 1, rushReady: true })).toBeNull();
   });
 
-  it('a sequência é avanço → shurikens nas laterais → golpe pesado (que abre a janela)', () => {
-    expect(COMBO_FOLLOWUP).toEqual(['flank', 'heavy']);
+  it('o dash carrega tempo suficiente para reagir, e o Impossível não encurta isso', () => {
+    for (const d of ['easy', 'hard', 'impossible'] as const) expect(t.rush.windup[d]).toBeGreaterThanOrEqual(0.6);
+    // the old rush charged 0.38 s × 0.75 ≈ 0.29 s on Impossible
+    expect(t.rush.windup.impossible).toBeGreaterThan(0.29 * 2);
   });
 
-  it('o avanço para na frente do jogador, a espada alcança o resto, e tem limite', () => {
-    expect(rushLength(5, t)).toBeCloseTo(5 - t.combo.rush.stopShort);
-    expect(rushLength(50, t)).toBe(t.combo.rush.maxLength);
+  it('o dash é uma corrida visível, não um teleporte', () => {
+    // a full-length dash takes a visible fraction of a second of world time
+    expect(t.rush.maxLength / t.rush.speed).toBeGreaterThan(0.3);
+    expect(t.quickcut.length / t.quickcut.speed).toBeGreaterThan(0.1);
+  });
+
+  it('o dash para na frente do jogador, a espada alcança o resto, e tem limite', () => {
+    expect(rushLength(5, t)).toBeCloseTo(5 - t.rush.stopShort);
+    expect(rushLength(50, t)).toBe(t.rush.maxLength);
     // he never ends on top of the player: stops outside both bodies
-    expect(t.combo.rush.stopShort).toBeGreaterThan(ENEMY_DEFS.ronin.radius * ENEMY_DEFS.ronin.scale);
+    expect(t.rush.stopShort).toBeGreaterThan(ENEMY_DEFS.ronin.radius * ENEMY_DEFS.ronin.scale);
     // but the blade covers the gap, so standing in the lane is a hit
-    expect(t.combo.rush.reach).toBeGreaterThan(t.combo.rush.stopShort);
+    expect(t.rush.reach).toBeGreaterThan(t.rush.stopShort);
+  });
+});
+
+describe('ronin: combo do Impossível', () => {
+  const mid = (t.rush.minRange + t.rush.maxRange) / 2;
+
+  it('no Impossível, com o combo pronto, o dash abre o combo', () => {
+    expect(choose({ dist: mid, rushReady: true, comboReady: true })).toBe('combo');
+    // the combo needs the dash: no dash, no combo
+    expect(choose({ dist: mid, rushReady: false, comboReady: true })).toBeNull();
+    expect(choose({ dist: 1, rushReady: true, comboReady: true })).toBe('heavy');
+  });
+
+  it('a sequência é dash → shurikens nas laterais → golpe pesado (que abre a janela)', () => {
+    expect(COMBO_FOLLOWUP).toEqual(['flank', 'heavy']);
   });
 
   it('as duas shurikens deixam o centro livre e fecham as laterais', () => {

@@ -634,6 +634,7 @@ async function roninAttackLog(page: Page, difficulty: 'hard' | 'impossible') {
     const e = g.enemies.find((n: any) => n.alive && n.type === 'ronin');
     e.ronin.cooldown = 0;
     e.ronin.comboCd = 0;
+    e.ronin.rushCd = 0;
     g.__log = [];
     const proto = Object.getPrototypeOf(g);
     g.startRoninAttack = function (en: any, r: any, attack: string, aim: number) {
@@ -656,6 +657,122 @@ async function roninAttackLog(page: Page, difficulty: 'hard' | 'impossible') {
   return log;
 }
 
+/** #13: the dash charges, then runs the lane over several frames. */
+async function roninDashIsARun(page: Page): Promise<void> {
+  await setDifficulty(page, 'impossible');
+  await resetArena(page, true);
+  await spawnNear(page, 'ronin', 0, -6);
+  const charge = await page.evaluate(() => {
+    const g = (window as any).__MOVESTOP__.game;
+    const p = g.player;
+    const e = g.enemies.find((n: any) => n.alive && n.type === 'ronin');
+    e.ronin.queue = [];
+    g.startRoninAttack(e, e.ronin, 'rush', Math.atan2(p.x - e.x, p.z - e.z));
+    return e.ronin.timer;
+  });
+  check('no Impossível o dash carrega 0,7 s antes de sair (antes ~0,29 s)', Math.abs(charge - 0.7) < 1e-6, { carga: charge });
+  // skip the charge, then watch the run frame by frame while time moves
+  const run = await page.evaluate(async () => {
+    const g = (window as any).__MOVESTOP__.game;
+    const e = g.enemies.find((n: any) => n.alive && n.type === 'ronin');
+    e.ronin.timer = 0.001;
+    let last = { x: e.x, z: e.z };
+    const start = { ...last };
+    let maxStep = 0;
+    let frames = 0;
+    let runFrames = 0;
+    while (frames < 240) {
+      g.player.actionPulse = 1; // keep the world running, as if the player kept acting
+      await new Promise((r) => requestAnimationFrame(r));
+      frames++;
+      const step = Math.hypot(e.x - last.x, e.z - last.z);
+      maxStep = Math.max(maxStep, step);
+      last = { x: e.x, z: e.z };
+      if (e.ronin.mode === 'run') runFrames++;
+      if (runFrames > 0 && e.ronin.mode !== 'run') break;
+    }
+    return { runFrames, maxStep: +maxStep.toFixed(3), total: +Math.hypot(e.x - start.x, e.z - start.z).toFixed(2) };
+  });
+  check('o dash percorre a faixa em vários quadros (não teleporta)', run.runFrames >= 4 && run.maxStep < 1 && run.total > 2, run);
+  // and it is world time: with the world stopped he hangs mid-run
+  const frozen = await page.evaluate(async () => {
+    const g = (window as any).__MOVESTOP__.game;
+    const p = g.player;
+    const e = g.enemies.find((n: any) => n.alive && n.type === 'ronin');
+    p.x = e.x + Math.sin(e.angle + Math.PI) * 6; // in front of him again
+    p.z = e.z + Math.cos(e.angle + Math.PI) * 6;
+    e.ronin.queue = [];
+    g.startRoninAttack(e, e.ronin, 'rush', Math.atan2(p.x - e.x, p.z - e.z));
+    e.ronin.timer = 0;
+    p.actionPulse = 0;
+    g.timeScale = 0.3;
+    for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r));
+    while (g.timeScale > 0) await new Promise((r) => requestAnimationFrame(r));
+    const at = { x: e.x, z: e.z, mode: e.ronin.mode };
+    for (let i = 0; i < 30; i++) await new Promise((r) => requestAnimationFrame(r));
+    return { mode: at.mode, moved: +Math.hypot(e.x - at.x, e.z - at.z).toFixed(4) };
+  });
+  check('com o tempo parado o dash congela no meio do caminho', frozen.mode === 'run' && frozen.moved === 0, frozen);
+  await setDifficulty(page, 'hard');
+}
+
+/** #13: stepping out of the lane while he runs makes him miss; standing in it does not. */
+async function roninDashCanBeSidestepped(page: Page): Promise<void> {
+  const hitsWith = async (sidestep: boolean) => {
+    await resetArena(page, true);
+    await spawnNear(page, 'ronin', 0, -6);
+    return page.evaluate(async (side) => {
+      const g = (window as any).__MOVESTOP__.game;
+      const p = g.player;
+      const e = g.enemies.find((n: any) => n.alive && n.type === 'ronin');
+      let hits = 0;
+      const original = g.events.onPlayerHit;
+      g.events.onPlayerHit = () => {
+        hits++;
+        original();
+      };
+      p.invuln = 0;
+      e.ronin.queue = [];
+      e.ronin.meleeCd = 99; // only the dash counts here
+      g.startRoninAttack(e, e.ronin, 'rush', Math.atan2(p.x - e.x, p.z - e.z));
+      e.ronin.timer = 0.001;
+      // keep the world running (the player "moves") until the run is over
+      g.slowmo = 0;
+      for (let i = 0; i < 300 && e.ronin.mode !== 'stalk'; i++) {
+        if (side && e.ronin.mode === 'run' && !g.__stepped) {
+          g.__stepped = true;
+          p.x += 2.2; // a sidestep out of the 0.9 m lane
+        }
+        p.actionPulse = 1;
+        await new Promise((r) => requestAnimationFrame(r));
+      }
+      delete g.__stepped;
+      g.events.onPlayerHit = original;
+      return hits;
+    }, sidestep);
+  };
+  const stood = await hitsWith(false);
+  const stepped = await hitsWith(true);
+  check('ficar na faixa do dash leva o golpe', stood === 1, { golpes: stood });
+  check('desviar para o lado durante o dash escapa', stepped === 0, { golpes: stepped });
+}
+
+/** #13: glued to him, the sword comes even while his attack pause runs. */
+async function roninCutsUpClose(page: Page): Promise<void> {
+  await resetArena(page, true);
+  await spawnNear(page, 'ronin', 0, -1.9);
+  await setRonin(page, { mode: 'stalk', cooldown: 99, meleeCd: 0 });
+  await page.keyboard.down('KeyA');
+  await page
+    .waitForFunction(() => (window as any).__MOVESTOP__.game.enemies.find((n: any) => n.alive && n.type === 'ronin')?.ronin.mode !== 'stalk', null, {
+      timeout: 3000,
+    })
+    .catch(() => {});
+  await page.keyboard.up('KeyA');
+  const r = await ronin(page);
+  check('colado no Ronin, ele corta mesmo durante a pausa entre ataques', r?.attack === 'heavy' || r?.mode === 'recover', r);
+}
+
 async function roninComboOnImpossible(page: Page): Promise<void> {
   const impossible = await roninAttackLog(page, 'impossible');
   check(
@@ -664,7 +781,7 @@ async function roninComboOnImpossible(page: Page): Promise<void> {
     { ataques: impossible },
   );
   const hard = await roninAttackLog(page, 'hard');
-  check('no Difícil não existe combo', !hard.includes('rush') && !hard.includes('flank'), { ataques: hard });
+  check('no Difícil ele usa o dash para se aproximar, mas sem combo', hard[0] === 'rush' && !hard.includes('flank'), { ataques: hard });
 }
 
 /** Phase 2: the dash after a hit also marks three sky arrows; phase 1 marks none. */
@@ -840,6 +957,9 @@ await runE2E({
     roninParriesBullets,
     roninShurikenFan,
     roninComboOnImpossible,
+    roninDashIsARun,
+    roninDashCanBeSidestepped,
+    roninCutsUpClose,
     roninSkyArrows,
     parryAnimations,
     roninOnlyHurtWhenOpen,

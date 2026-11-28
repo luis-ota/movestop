@@ -7,13 +7,17 @@
  * - two phases, `hpPerPhase` hits each; every hit removes exactly one;
  * - bullets never hurt him: he parries every ranged attack;
  * - he is only vulnerable in the recovery after his slow heavy cut;
+ * - up close he always answers with the sword: melee has its own short
+ *   cooldown, separate from the pause between his other attacks (#13);
+ * - from mid range he closes in with a dash on every difficulty: a charge
+ *   marked on the ground, then a real run along the lane (#13);
  * - every hit makes him dash away and loose a quick volley of arrows;
  * - shurikens when the player runs away from him at mid range;
  * - phase 2: faster everything, a quick frontal cut, and he creeps forward
  *   even while time is stopped; after a hit, arrows also rain from the sky;
- * - Impossible only: a combo from mid range — a straight rush, two shurikens
- *   to the sides to funnel the player, then the heavy cut (which still opens
- *   the vulnerable window).
+ * - Impossible only: the dash opens a combo — two shurikens to the sides to
+ *   funnel the player, then the heavy cut (which still opens the vulnerable
+ *   window).
  */
 
 import type { Difficulty } from './difficulty';
@@ -41,6 +45,12 @@ export interface RoninTuning {
    * him attacking back to back.
    */
   attackCooldown: Record<Difficulty, PerPhase>;
+  /**
+   * Shortest pause before he cuts again when the player is in sword range
+   * (world time), per difficulty. Much shorter than attackCooldown: standing
+   * next to him is never safe (#13).
+   */
+  meleeCooldown: Record<Difficulty, PerPhase>;
   /** at or inside this distance he uses the sword */
   meleeRange: number;
   /** shurikens only up to this distance */
@@ -62,6 +72,8 @@ export interface RoninTuning {
     width: number;
     /** shortest pause after it; the difficulty's attackCooldown wins when longer */
     recovery: number;
+    /** he runs the cut's length at this speed (m/s, world time) */
+    speed: number;
   };
   shuriken: {
     windup: PerPhase;
@@ -90,18 +102,34 @@ export interface RoninTuning {
     /** seconds of player movement the centre mark leads */
     lead: number;
   };
-  /** Impossible only: rush → two side shurikens → heavy cut */
-  combo: {
-    /** he opens it from this band of distances */
+  /**
+   * The dash that closes the distance, on every difficulty (#13). He charges
+   * with the lane marked on the ground, then runs it at `speed`: he stops
+   * `stopShort` before the player's spot and his blade reaches `reach` past
+   * where he stops, so the lane is length + reach long.
+   */
+  rush: {
+    /** he dashes from this band of distances */
     minRange: number;
     maxRange: number;
-    /** world seconds before he can start it again */
-    cooldown: number;
     /**
-     * He stops `stopShort` before the player's spot and his blade reaches
-     * `reach` past where he stops: the lane is length + reach long.
+     * Charge before he goes (world seconds), per difficulty. It is the player's
+     * reaction time, so the difficulty's windup multiplier does not shorten it.
      */
-    rush: { windup: number; stopShort: number; reach: number; maxLength: number; width: number };
+    windup: Record<Difficulty, number>;
+    /** world seconds before he can dash again */
+    cooldown: Record<Difficulty, number>;
+    /** m/s, world time: fast, but a run the player can see and sidestep */
+    speed: number;
+    stopShort: number;
+    reach: number;
+    maxLength: number;
+    width: number;
+  };
+  /** Impossible only: the dash chains into two side shurikens and the heavy cut */
+  combo: {
+    /** world seconds before a dash can open the combo again */
+    cooldown: number;
     /** the two shurikens fly at aim ± angle, leaving the centre open */
     flank: { windup: number; angle: number; speed: number };
   };
@@ -119,27 +147,38 @@ export interface AttackChoiceInput {
   last: RoninAttack | null;
   /** 0..1 random roll, injected so the rule is deterministic in tests */
   roll: number;
-  /** the combo is allowed (Impossible) and off cooldown */
+  /** the sword is off its (short) melee cooldown */
+  meleeReady?: boolean;
+  /** the pause after his last attack is over (shurikens, dash) */
+  rangedReady?: boolean;
+  /** the dash is off its own cooldown */
+  rushReady?: boolean;
+  /** the combo is allowed (Impossible) and off cooldown: the dash opens it */
   comboReady?: boolean;
 }
 
 /**
  * Which attack to start now, or null to keep closing in.
- * - sword range: the heavy cut; in phase 2 the quick cut too, never twice in a row;
- * - combo ready and inside its band: the combo (it opens with a rush, so it
- *   wins over the shurikens);
- * - mid range and the player running away: shurikens;
+ * - sword range: the sword as soon as melee is ready — the heavy cut; in
+ *   phase 2 the quick cut too, never twice in a row;
+ * - dash ready, the pause over and inside the dash band: the dash (the combo
+ *   on Impossible); it wins over the shurikens, it is how he catches runners;
+ * - pause over, mid range and the player running away: shurikens;
  * - otherwise: walk closer.
  */
 export function chooseRoninAttack(input: AttackChoiceInput, t: RoninTuning): RoninChoice | null {
-  const { dist, phase, awaySpeed, last, roll, comboReady } = input;
+  const { dist, phase, awaySpeed, last, roll } = input;
+  const meleeReady = input.meleeReady ?? true;
+  const rangedReady = input.rangedReady ?? true;
   if (dist <= t.meleeRange) {
+    if (!meleeReady) return null;
     if (phase === 1) return 'heavy';
     if (last === 'quickcut') return 'heavy';
     if (last === 'heavy') return 'quickcut';
     return roll < 0.6 ? 'quickcut' : 'heavy';
   }
-  if (comboReady && dist >= t.combo.minRange && dist <= t.combo.maxRange) return 'combo';
+  if (!rangedReady) return null;
+  if (input.rushReady && dist >= t.rush.minRange && dist <= t.rush.maxRange) return input.comboReady ? 'combo' : 'rush';
   if (dist <= t.shurikenRange && awaySpeed >= t.fleeSpeed) return 'shuriken';
   return null;
 }
@@ -154,7 +193,7 @@ export function roninHealthAfterHit(phase: RoninPhase, hp: number, t: RoninTunin
 
 /** How far he travels: up to just before the player's spot, never past `maxLength`. */
 export function rushLength(dist: number, t: RoninTuning): number {
-  return Math.min(t.combo.rush.maxLength, Math.max(1, dist - t.combo.rush.stopShort));
+  return Math.min(t.rush.maxLength, Math.max(1, dist - t.rush.stopShort));
 }
 
 /**
