@@ -15,7 +15,7 @@ Each ADR has a **Status**:
 | [0003](0003-in-memory-rooms.md) | In-memory rooms in a single process | Accepted |
 | [0004](0004-shared-instabox-ci-queue.md) | Shared instabox CI queue | Accepted |
 | [0005](0005-coolify-deploy-and-room-restart.md) | Coolify deploy and room restart | Accepted |
-| [0006](0006-purchases-local-demo-until-entitlements.md) | Purchases: local demo until server-side entitlements | Accepted (demo); payment evolution Proposed |
+| [0006](0006-purchases-local-demo-until-entitlements.md) | Purchases: local demo until server-side entitlements | Superseded in part (payment branch, not deployed; production stays local demo) |
 
 Format: Context, Decision, Consequences. Keep records short; supersede a decision
 with a new ADR instead of rewriting history.
