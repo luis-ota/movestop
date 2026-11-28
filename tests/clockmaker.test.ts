@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { CLOCKMAKER, clockmakerAttack, clockmakerClock, clockmakerPhase, clockmakerPosition, fanAngles } from '../src/game/clockmaker';
+import { CLOCKMAKER, clockDt, clockmakerAttack, clockmakerClock, clockmakerPhase, clockmakerPosition, fanAngles, fanCorridors, forBossAttacks, parryClockmakerFreeze, projectileDt } from '../src/game/clockmaker';
 
 describe('clockmaker rules', () => {
   test('health thirds select distinct clocks, including their boundaries', () => {
@@ -33,5 +33,59 @@ describe('clockmaker rules', () => {
       expect(cadence[2]).toBeGreaterThan(0);
     }
     expect(CLOCKMAKER.attackCooldown.impossible[2]).toBeLessThan(CLOCKMAKER.attackCooldown.easy[2]);
+  });
+});
+
+describe('encounter simulation contracts', () => {
+  test('boss attack clocks never replace world time for player shots or Ronin', () => {
+    for (const phase of [1, 2, 3] as const) {
+      for (const simDt of [0, 0.25, 1]) {
+        const realDt = 1;
+        const bossDt = projectileDt(clockmakerClock(phase), simDt, realDt);
+        const playerBulletDt = projectileDt(null, simDt, realDt);
+        const roninDt = clockDt('world', simDt, realDt);
+        const invertedEnemyDt = clockDt('inverted', simDt, realDt);
+        expect(playerBulletDt).toBe(simDt);
+        expect(roninDt).toBe(simDt);
+        expect(invertedEnemyDt).toBe(1 - simDt);
+        expect(bossDt).toBe(phase === 1 ? simDt : phase === 2 ? 1 - simDt : 1);
+      }
+    }
+  });
+
+  test('every locked fan ray is marked for its full flight and collision width', () => {
+    for (const count of CLOCKMAKER.fanCount) {
+      const aim = 1.7;
+      const lanes = fanCorridors(aim, count);
+      const shots = fanAngles(aim, count);
+      expect(lanes).toHaveLength(count);
+      lanes.forEach((lane, i) => {
+        expect(lane.angle).toBe(shots[i]);
+        expect(lane.start).toBeLessThanOrEqual(CLOCKMAKER.bulletOffset - CLOCKMAKER.hitRadius);
+        expect(lane.start + lane.length).toBeGreaterThanOrEqual(CLOCKMAKER.bulletOffset + CLOCKMAKER.bulletSpeed * CLOCKMAKER.bulletLife + CLOCKMAKER.hitRadius);
+        expect(lane.width).toBeGreaterThanOrEqual(CLOCKMAKER.hitRadius * 2);
+      });
+    }
+  });
+
+  test('freeze parry respects facing, sight, one-use guard, recovery and focus', () => {
+    const guard = { x: 0, z: 0, angle: 0, radius: 1.9, time: 0.2, recovery: 0.4, focus: 97 };
+    const source = { x: 0, z: 5 };
+    const hit = parryClockmakerFreeze(guard, source, true);
+    expect(hit).toEqual({ parried: true, time: 0, recovery: 0.1, focus: 100 });
+    expect(parryClockmakerFreeze({ ...guard, ...hit }, source, true).parried).toBe(false);
+    expect(parryClockmakerFreeze({ ...guard, angle: Math.PI }, source, true).parried).toBe(false);
+    expect(parryClockmakerFreeze(guard, source, false).parried).toBe(false);
+    expect(parryClockmakerFreeze({ ...guard, time: 0 }, source, true).parried).toBe(false);
+  });
+
+  test.each(['replacement', 'restart', 'death'])('%s removes only pending attacks owned by that boss', () => {
+    const boss = {};
+    const otherBoss = {};
+    const bullets = [{ bossOwner: boss, active: true }, { bossOwner: null, active: true }, { bossOwner: otherBoss, active: true }];
+    const hazards = [{ bossOwner: boss, active: true }, { bossOwner: null, active: true }];
+    forBossAttacks(boss, bullets, hazards, (bullet) => { bullet.active = false; }, (hazard) => { hazard.active = false; });
+    expect(bullets.map((bullet) => bullet.active)).toEqual([false, true, true]);
+    expect(hazards.map((hazard) => hazard.active)).toEqual([false, true]);
   });
 });
