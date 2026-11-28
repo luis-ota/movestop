@@ -5,7 +5,18 @@
 Payments are **off by default**. The old local demo grant is removed: a missing
 configuration never silently grants coins or pretends a purchase succeeded.
 
-The Bun HTTP process routes `/api/payments/*` to an isolated payment service.
+The Bun HTTP process routes `/api/payments/*` to the payment service in the same
+process. It is not a separate process or service, so its failures are not isolated.
+
+**Startup coupling.** When `PAYMENTS_ENABLED=1`, the server runs the payment database
+migration at boot, before it starts listening. If the database is unreachable,
+the migration fails, or the configuration is invalid, the whole Bun process fails
+to start. That takes down the duel server and static client with it, not just
+checkout. Game availability therefore depends on the payment database while payments
+are enabled. With `PAYMENTS_ENABLED` absent or `0`, no payment code connects to a
+database and this coupling does not apply. Keep payments disabled on any deployment
+whose game availability must not depend on the payment database, or split the payment
+service into its own process before enabling it there.
 No duel simulation, protocol, room rules or competitive state is changed.
 
 - The server owns pack prices, currency, rewards, payment status and paid spending.
@@ -168,8 +179,37 @@ Run:
 bun test
 bun run build
 bun run typecheck:server
-bun build server/index.ts --target=bun --outdir=/tmp/opencode/movestop-payment-build
+bun build server/index.ts --target=bun --outdir=<temporary-directory>
 ```
+
+## Pre-live operations gate
+
+These operational requirements must be completed and rehearsed before any live
+payment is accepted. Items marked **not implemented** are gaps in the code, not
+procedures that already exist.
+
+- **Manual wallet review and unfreeze.** A refund, partial refund or dispute sets the
+  order to `review` and revokes its grants, freezing the whole buyer wallet. There is
+  no admin UI or endpoint to clear this. A written runbook must state who may decide,
+  what evidence is required, and how the database change is made and recorded. Until
+  it exists, the owner's manual SQL procedure must be rehearsed on sandbox data.
+- **`charge.dispute.closed` handling: not implemented.** The endpoint does not subscribe
+  to this event, so a won dispute never clears the review. Either subscribe and handle
+  it explicitly, or document that every disputed wallet stays frozen until a manual
+  decision.
+- **Partial refunds.** Any refund, including a partial one, freezes the wallet and
+  revokes all grants for the order. Whether a partial refund should instead reduce
+  coins is a product and policy decision that must be made explicitly. Until then,
+  support must expect full-wallet freezes for partial refunds.
+- **Backup and restore.** Take a backup of the MOVESTOP database, restore it into a
+  scratch database, and verify grants, spends, receipts and recovery-key hashes match.
+  Record the restore time. Recovery hashes and receipts are sensitive; the backup
+  location and access follow the same policy.
+- **Sandbox verification.** Run the complete sandbox journey in the sections below
+  against a Stripe sandbox and a separate sandbox database: success, cancel, delayed
+  confirmation, refresh, recovery on another device, duplicate and delayed webhooks,
+  refund and dispute review, and spending after a process restart. Record the results.
+  Automated tests with PGlite and fake Stripe are not a substitute.
 
 Before enabling live payments, the owner must:
 
