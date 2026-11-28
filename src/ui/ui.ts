@@ -21,6 +21,7 @@ import {
   SkinDef,
 } from '../game/catalog';
 import type { SaveData } from '../game/save';
+import { applyMotionSetting, renderSettings } from './settings';
 import { DIFFICULTIES, DIFFICULTY_ORDER, getDifficulty, isDifficulty, type Difficulty } from '../game/difficulty';
 import type { HudState, LevelInfo } from '../game/game';
 import { formatBRL, recoveryKey, restorePayments, syncPayments, paidWallet, savedRecoveryKey, RecoveryKeyReplacementError } from '../game/payments';
@@ -277,6 +278,7 @@ export class UI {
     this.actions = actions;
     this.root.innerHTML = `
       <div class="screen menu-screen" data-screen="menu"></div>
+      <div class="screen" data-screen="settings"></div>
       <div class="screen" data-screen="levels"></div>
       <div class="screen" data-screen="roster"></div>
       <div class="screen shop-screen" data-screen="shop"></div>
@@ -322,6 +324,7 @@ export class UI {
     this.touchUi = this.root.querySelector('#touch-ui') as HTMLElement;
     this.touchIai = this.root.querySelector('.t-iai') as HTMLElement;
     this.toasts = this.root.querySelector('.toast-wrap') as HTMLElement;
+    applyMotionSetting(this.getSave());
 
     this.bind();
     this.buildHud();
@@ -356,6 +359,14 @@ export class UI {
   private async handle(action: string, el: HTMLElement): Promise<void> {
     const id = el.dataset.id ?? '';
     switch (action) {
+      case 'settings':
+        this.activate('settings');
+        renderSettings(this.screen('settings'), this.getSave());
+        break;
+      case 'settings-back':
+        this.showMenu();
+        this.screen('menu').querySelector<HTMLElement>('[data-action="settings"]')?.focus();
+        break;
       case 'play':
         this.actions.play();
         break;
@@ -726,6 +737,7 @@ export class UI {
           <button class="btn ghost" data-action="online">Duelo online <span class="beta">beta</span></button>
           <button class="btn ghost" data-action="levels">Campanha</button>
           <button class="btn ghost" data-action="roster">Personagens</button>
+          <button class="btn ghost" data-action="settings">Accessibility settings</button>
         </nav>
         <div class="next-line">
           <span class="next-chip">Fase ${String(next.id).padStart(2, '0')}</span>

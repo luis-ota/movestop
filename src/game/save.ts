@@ -1,6 +1,7 @@
 import { DEFAULT_OWNED, DEFAULT_SKIN, DEFAULT_THEME, DEFAULT_TRAIL } from './catalog';
 import { DEFAULT_DIFFICULTY, isDifficulty, type Difficulty } from './difficulty';
 import { LEVELS } from './levels';
+import { normalizeSettings, type AccessibilitySettings } from './settings';
 
 /** v2: the Ronin duel became level 7 (see migrateV1). */
 export const SAVE_VERSION = 2;
@@ -21,6 +22,7 @@ export interface SaveData {
   muted: boolean;
   /** power saving: the game draws at 30 fps instead of 60 */
   economy: boolean;
+  accessibility: AccessibilitySettings;
   plays: number;
   kills: number;
 }
@@ -42,6 +44,7 @@ export function defaultSave(): SaveData {
     purchases: [],
     muted: false,
     economy: false,
+    accessibility: normalizeSettings(undefined),
     plays: 0,
     kills: 0,
   };
@@ -70,6 +73,7 @@ export function loadSave(): SaveData {
     save.difficulty = isDifficulty(save.difficulty) ? save.difficulty : base.difficulty;
     // a hand-edited save can hold anything: only a literal `true` turns it on
     save.economy = parsed.economy === true;
+    save.accessibility = normalizeSettings(parsed.accessibility);
     return save;
   } catch {
     return defaultSave();

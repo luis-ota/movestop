@@ -11,6 +11,7 @@ import { DuelClient, type DuelEndInfo } from './multiplayer/duel-client';
 import { DuelInput } from './multiplayer/duel-input';
 import { OnlineUI } from './ui/online';
 import type { DuelSnapshot } from './shared/duel';
+import { mappedKey } from './game/settings';
 
 try {
   await document.fonts.load('700 120px "Noto Serif JP"');
@@ -644,8 +645,31 @@ function toggleMute(): void {
   ui.setMuted(save.muted);
 }
 
+// Translate physical bindings into the existing campaign and duel input vocabulary.
+// The game remains responsible for all action validation and online authority.
+for (const type of ['keydown', 'keyup'] as const) {
+  window.addEventListener(type, (event) => {
+    if (!event.isTrusted || event.ctrlKey || event.altKey || event.metaKey) return;
+    if (!duelActive && ui.getActiveScreen() !== 'hud') return;
+    const target = event.target as HTMLElement | null;
+    if (target?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target?.tagName ?? '')) return;
+    const code = mappedKey(event.code, save.accessibility.keys);
+    if (code === event.code) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (code) window.dispatchEvent(new KeyboardEvent(type, { code, key: event.key, repeat: event.repeat, bubbles: true, cancelable: true }));
+  }, true);
+}
+
 window.addEventListener('keydown', (e) => {
   if (e.repeat) return;
+  if (ui.getActiveScreen() === 'settings') {
+    if (e.code === 'Escape') {
+      ui.showMenu();
+      document.querySelector<HTMLElement>('[data-action="settings"]')?.focus();
+    }
+    return;
+  }
   if (onlineUI?.visible) {
     if (e.code === 'Escape') {
       if (duelActive) return;
