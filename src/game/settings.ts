@@ -36,6 +36,16 @@ export function keyLabel(code: string): string {
   return ({ ArrowUp: 'Up arrow', ArrowDown: 'Down arrow', ArrowLeft: 'Left arrow', ArrowRight: 'Right arrow', Space: 'Space', ShiftLeft: 'Left Shift', ShiftRight: 'Right Shift' } as Record<string, string>)[code] ?? code;
 }
 
+export function bindingLabel(action: KeyAction | 'move', keys: KeyBindings): string {
+  return action === 'move'
+    ? (['up', 'left', 'down', 'right'] as const).map((item) => keyLabel(keys[item])).join(' / ')
+    : keyLabel(keys[action]);
+}
+
+export function reducedMotionEnabled(local: boolean, system: boolean): boolean {
+  return local || system;
+}
+
 export function normalizeSettings(value: unknown): AccessibilitySettings {
   const input = value && typeof value === 'object' ? value as Record<string, unknown> : {};
   const raw = input.keys && typeof input.keys === 'object' ? input.keys as Record<string, unknown> : {};

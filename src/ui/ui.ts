@@ -22,6 +22,7 @@ import {
 } from '../game/catalog';
 import type { SaveData } from '../game/save';
 import { applyMotionSetting, renderSettings } from './settings';
+import { updateBindingHints } from './binding-hints';
 import { DIFFICULTIES, DIFFICULTY_ORDER, getDifficulty, isDifficulty, type Difficulty } from '../game/difficulty';
 import type { HudState, LevelInfo } from '../game/game';
 import { formatBRL, recoveryKey, restorePayments, syncPayments, paidWallet, savedRecoveryKey, RecoveryKeyReplacementError } from '../game/payments';
@@ -687,6 +688,7 @@ export class UI {
     this.active = name;
     this.root.querySelectorAll('.screen').forEach((s) => s.classList.remove('active'));
     const target = this.screen(name);
+    if (target) updateBindingHints(target, this.getSave().accessibility.keys);
     if (target) target.classList.add('active');
     document.body.classList.toggle('playing', name === 'hud');
     this.crosshair.classList.toggle('active', name === 'hud');
@@ -747,12 +749,12 @@ export class UI {
       </main>
       <footer class="menu-footer">
         <div class="controls-mini">
-          <span class="hint-row"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> mover</span>
-          <span class="hint-row"><kbd>clique</kbd> atirar</span>
-          <span class="hint-row"><kbd>F</kbd> cortar</span>
-          <span class="hint-row"><kbd>dir.</kbd> aparar</span>
-          <span class="hint-row"><kbd>shift</kbd> dash</span>
-          <span class="hint-row"><kbd>R</kbd> iai</span>
+          <span class="hint-row"><kbd data-binding="move"></kbd> Move</span>
+          <span class="hint-row"><kbd data-binding="shoot"></kbd> / click Shoot</span>
+          <span class="hint-row"><kbd data-binding="slash"></kbd> Slash</span>
+          <span class="hint-row"><kbd data-binding="parry"></kbd> / right click Parry</span>
+          <span class="hint-row"><kbd data-binding="dash"></kbd> Dash</span>
+          <span class="hint-row"><kbd data-binding="special"></kbd> Special</span>
         </div>
         <div class="meta">Uma campanha em três atos</div>
       </footer>
@@ -814,12 +816,12 @@ export class UI {
         <div class="levels-side">
           <p class="side-note">As 3 estrelas dependem do tempo: complete dentro do par, sem correr. Morrer não apaga seu melhor tempo.</p>
           <div class="controls-mini">
-            <span class="hint-row"><kbd>WASD</kbd> mover</span>
-            <span class="hint-row"><kbd>clique</kbd> atirar</span>
-            <span class="hint-row"><kbd>F</kbd> cortar</span>
-            <span class="hint-row"><kbd>dir.</kbd> aparar</span>
-            <span class="hint-row"><kbd>shift</kbd> dash</span>
-            <span class="hint-row"><kbd>R</kbd> iai</span>
+            <span class="hint-row"><kbd data-binding="move"></kbd> Move</span>
+            <span class="hint-row"><kbd data-binding="shoot"></kbd> / click Shoot</span>
+            <span class="hint-row"><kbd data-binding="slash"></kbd> Slash</span>
+            <span class="hint-row"><kbd data-binding="parry"></kbd> / right click Parry</span>
+            <span class="hint-row"><kbd data-binding="dash"></kbd> Dash</span>
+            <span class="hint-row"><kbd data-binding="special"></kbd> Special</span>
           </div>
         </div>
       </div>
@@ -1035,12 +1037,12 @@ export class UI {
         </div>
         <div class="brief-char"><span>Personagem</span><b>${info.character.name}</b><em>${info.character.perkDesc}</em></div>
         <div class="brief-controls">
-          <span class="hint-row"><kbd>WASD</kbd> mover = tempo anda</span>
-          <span class="hint-row"><kbd>clique</kbd> atirar</span>
-          <span class="hint-row"><kbd>F</kbd> cortar</span>
-          <span class="hint-row"><kbd>dir.</kbd> aparar</span>
-          <span class="hint-row"><kbd>shift</kbd> dash</span>
-          <span class="hint-row"><kbd>R</kbd> iai</span>
+          <span class="hint-row"><kbd data-binding="move"></kbd> Move = time moves</span>
+          <span class="hint-row"><kbd data-binding="shoot"></kbd> / click Shoot</span>
+          <span class="hint-row"><kbd data-binding="slash"></kbd> Slash</span>
+          <span class="hint-row"><kbd data-binding="parry"></kbd> / right click Parry</span>
+          <span class="hint-row"><kbd data-binding="dash"></kbd> Dash</span>
+          <span class="hint-row"><kbd data-binding="special"></kbd> Special</span>
         </div>
         <div class="brief-touch">
           <span><b>Mover</b> joystick esquerdo</span>
@@ -1070,11 +1072,11 @@ export class UI {
             <div class="unarmed-tag js-unarmed" hidden>Sem balas · use a katana</div>
           </div>
           <div class="abilities">
-            <div class="ability"><span class="ab-key">Shift</span><span class="ab-name">Dash</span><div class="ab-bar"><i class="js-dash"></i></div></div>
-            <div class="ability"><span class="ab-key">Dir.</span><span class="ab-name">Aparo</span><div class="ab-bar"><i class="js-parry"></i></div></div>
+            <div class="ability"><span class="ab-key" data-binding="dash"></span><span class="ab-name">Dash</span><div class="ab-bar"><i class="js-dash"></i></div></div>
+            <div class="ability"><span class="ab-key" data-binding="parry"></span><span class="ab-name">Aparo</span><div class="ab-bar"><i class="js-parry"></i></div></div>
           </div>
           <div class="focus-meter js-focusbox">
-            <div class="focus-head"><span class="focus-key">R</span><span class="focus-label js-focuslabel">Iai</span><span class="focus-pct js-focuspct">0</span></div>
+            <div class="focus-head"><span class="focus-key" data-binding="special"></span><span class="focus-label js-focuslabel">Iai</span><span class="focus-pct js-focuspct">0</span></div>
             <div class="focus-track"><i class="js-focus"></i></div>
           </div>
         </div>
@@ -1104,11 +1106,11 @@ export class UI {
             <span class="radar-n">N</span>
           </div>
           <div class="hud-hints">
-            <span class="hint-row"><kbd>WASD</kbd> mover</span>
-            <span class="hint-row"><kbd>clique</kbd> atirar</span>
-            <span class="hint-row"><kbd>F</kbd> cortar</span>
-            <span class="hint-row"><kbd>dir.</kbd> aparar</span>
-            <span class="hint-row"><kbd>shift</kbd> dash</span>
+            <span class="hint-row"><kbd data-binding="move"></kbd> Move</span>
+            <span class="hint-row"><kbd data-binding="shoot"></kbd> / click Shoot</span>
+            <span class="hint-row"><kbd data-binding="slash"></kbd> Slash</span>
+            <span class="hint-row"><kbd data-binding="parry"></kbd> / right click Parry</span>
+            <span class="hint-row"><kbd data-binding="dash"></kbd> Dash</span>
           </div>
         </div>
       </div>

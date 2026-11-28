@@ -3734,3 +3734,24 @@ html.accessibility-reduced-motion *::after {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-iteration-count: 1 !important; scroll-behavior: auto !important; }
 }
+
+/* Keep remapped key names intact and suppress decorative full-screen flashes. */
+.hud-screen [data-binding].focus-key {
+  width: auto;
+  min-width: 12px;
+  padding-inline: 2px;
+  white-space: nowrap;
+}
+html.accessibility-reduced-motion .flash-red,
+html.accessibility-reduced-motion .flash-special { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .flash-red, .flash-special { display: none; }
+}
+@media (min-width: 900px) {
+  .hud-screen .hud-hints .hint-row,
+  .hud-screen [data-binding].ab-key,
+  .hud-screen [data-binding].focus-key,
+  .online-hud-hints,
+  .online-hud-hints .online-key { font-size: 0.625rem; }
+  .hud-screen [data-binding].focus-key { height: auto; }
+}

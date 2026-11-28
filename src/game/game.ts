@@ -27,6 +27,7 @@ import {
 import { frameSlot } from './pacing';
 import { NavGrid } from './navigation';
 import { dodgeDirection } from './dodge';
+import { reducedMotionEnabled } from './settings';
 import {
   byPhase,
   COMBO_FOLLOWUP,
@@ -451,7 +452,10 @@ export class Game {
   private gameGroup = new THREE.Group();
   private menuDirty = true;
   private menuAngle = 0;
-  private readonly reduceMenuMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  private readonly reducedMotionMedia = window.matchMedia('(prefers-reduced-motion: reduce)');
+  private get reduceMotion(): boolean {
+    return reducedMotionEnabled(document.documentElement.classList.contains('accessibility-reduced-motion'), this.reducedMotionMedia.matches);
+  }
 
   private state: GameState = 'idle';
   private mode: 'menu' | 'game' | 'duel' = 'menu';
@@ -1291,7 +1295,7 @@ export class Game {
     this.dir.position.set(mx - 10, 18, mz + 13);
     this.dir.target.position.set(mx, 0, mz);
     this.shake = Math.max(0, this.shake - dt * 2.4);
-    const s = this.shake * this.shake;
+    const s = this.reduceMotion ? 0 : this.shake * this.shake;
     this.shakeOffset.set((Math.random() - 0.5) * s * 1.4, (Math.random() - 0.5) * s, (Math.random() - 0.5) * s * 1.4);
     this.camera.position.add(this.shakeOffset);
     this.camera.lookAt(this.camLook.x + this.shakeOffset.x * 0.4, this.camLook.y, this.camLook.z + this.shakeOffset.z * 0.4);
@@ -3947,7 +3951,7 @@ export class Game {
     this.dir.position.set(p.x - 10, 18, p.z + 13);
     this.dir.target.position.set(p.x, 0, p.z);
     this.shake = Math.max(0, this.shake - dt * 2.4);
-    const s = this.shake * this.shake;
+    const s = this.reduceMotion ? 0 : this.shake * this.shake;
     this.shakeOffset.set((Math.random() - 0.5) * s * 1.6, (Math.random() - 0.5) * s * 1.2, (Math.random() - 0.5) * s * 1.6);
     this.camera.position.add(this.shakeOffset);
     this.camera.lookAt(this.camLook.x + this.shakeOffset.x * 0.4, this.camLook.y, this.camLook.z + this.shakeOffset.z * 0.4);
@@ -4203,7 +4207,7 @@ export class Game {
   }
 
   private updateMenuCamera(dt?: number): void {
-    this.menuAngle = this.reduceMenuMotion ? 0 : Math.sin(this.realTime * 0.11) * 0.48;
+    this.menuAngle = this.reduceMotion ? 0 : Math.sin(this.realTime * 0.11) * 0.48;
     const narrow = this.camera.aspect < 0.91;
     const target = new THREE.Vector3((narrow ? 2.9 : 0.55) + this.menuAngle, 3.5, 9.1);
     if (dt === undefined) this.camera.position.copy(target);

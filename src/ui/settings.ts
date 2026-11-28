@@ -16,8 +16,8 @@ export function renderSettings(screen: HTMLElement, save: SaveData): void {
   screen.innerHTML = `<main class="accessibility-settings" aria-labelledby="settings-title">
     <h1 id="settings-title" tabindex="-1">Accessibility settings</h1>
     <p>Settings are stored on this device. Mouse and touch controls remain available.</p>
-    <label class="settings-motion"><input type="checkbox" data-settings-motion ${save.accessibility.reducedMotion ? 'checked' : ''}> Reduce interface motion</label>
-    <p>System reduced-motion preferences also apply. This setting does not disable in-game camera movement or effects.</p>
+    <label class="settings-motion"><input type="checkbox" data-settings-motion ${save.accessibility.reducedMotion ? 'checked' : ''}> Reduce motion</label>
+    <p>System reduced-motion preferences also apply. Camera shake and screen flashes are reduced; gameplay movement and effects remain visible.</p>
     <fieldset><legend>Keyboard controls</legend>
       <p>Choose a different physical key for each action. Escape remains reserved for navigation.</p>
       ${ACTIONS.map((action) => `<label class="settings-key"><span>${LABELS[action]}</span><select data-settings-key="${action}">${options(save.accessibility.keys[action])}</select></label>`).join('')}

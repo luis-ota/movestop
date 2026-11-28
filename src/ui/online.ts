@@ -4,6 +4,8 @@ import {
   type DuelSnapshot,
 } from '../shared/duel';
 import '../online.css';
+import { DEFAULT_KEYS, type KeyBindings } from '../game/settings';
+import { updateBindingHints } from './binding-hints';
 import {
   bannerView,
   clampNumber,
@@ -155,7 +157,7 @@ export class OnlineUI {
   private lastBannerKey = '';
   private lastWorldKey = '';
 
-  constructor(root: HTMLElement, actions: OnlineActions) {
+  constructor(root: HTMLElement, actions: OnlineActions, private readonly getKeys: () => KeyBindings = () => DEFAULT_KEYS) {
     this.root = root;
     this.actions = actions;
 
@@ -322,6 +324,7 @@ export class OnlineUI {
 
   showDuel(): void {
     this.ensureHud();
+    updateBindingHints(this.hudSection, this.getKeys());
     this.resetHud();
     this.activate('hud', this.hudSection);
   }
@@ -607,12 +610,12 @@ export class OnlineUI {
           <b data-world-label>Parado</b>
         </span>
         <span class="online-hud-hints" aria-label="Controles no desktop">
-          <span class="online-hint"><b class="online-key">WASD</b> mover</span>
-          <span class="online-hint"><b class="online-key">clique</b> atirar</span>
-          <span class="online-hint"><b class="online-key">F</b> cortar</span>
-          <span class="online-hint"><b class="online-key">E</b> aparar</span>
-          <span class="online-hint"><b class="online-key">Shift</b> dash</span>
-          <span class="online-hint"><b class="online-key">R</b> iai</span>
+          <span class="online-hint"><b class="online-key" data-binding="move"></b> Move</span>
+          <span class="online-hint"><b class="online-key" data-binding="shoot"></b> / click Shoot</span>
+          <span class="online-hint"><b class="online-key" data-binding="slash"></b> Slash</span>
+          <span class="online-hint"><b class="online-key" data-binding="parry"></b> / right click Parry</span>
+          <span class="online-hint"><b class="online-key" data-binding="dash"></b> Dash</span>
+          <span class="online-hint"><b class="online-key" data-binding="special"></b> Special</span>
         </span>
         <span class="online-hud-touch">Joystick mover · arraste mirar · botões à direita</span>
       </div>

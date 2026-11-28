@@ -11,7 +11,7 @@ import { DuelClient, type DuelEndInfo } from './multiplayer/duel-client';
 import { DuelInput } from './multiplayer/duel-input';
 import { OnlineUI } from './ui/online';
 import type { DuelSnapshot } from './shared/duel';
-import { mappedKey } from './game/settings';
+import { installKeyboardMapping } from './game/keyboard-mapping';
 
 try {
   await document.fonts.load('700 120px "Noto Serif JP"');
@@ -261,7 +261,7 @@ onlineUI = new OnlineUI(onlineRoot, {
   leave: () => cancelQueue(),
   retry: () => queueOnline(lastRoomCode),
   back: () => closeOnline(),
-});
+}, () => save.accessibility.keys);
 onlineUI.hide();
 ui.setLevel(currentLevelId);
 ui.setMuted(save.muted);
@@ -647,19 +647,7 @@ function toggleMute(): void {
 
 // Translate physical bindings into the existing campaign and duel input vocabulary.
 // The game remains responsible for all action validation and online authority.
-for (const type of ['keydown', 'keyup'] as const) {
-  window.addEventListener(type, (event) => {
-    if (!event.isTrusted || event.ctrlKey || event.altKey || event.metaKey) return;
-    if (!duelActive && ui.getActiveScreen() !== 'hud') return;
-    const target = event.target as HTMLElement | null;
-    if (target?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target?.tagName ?? '')) return;
-    const code = mappedKey(event.code, save.accessibility.keys);
-    if (code === event.code) return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    if (code) window.dispatchEvent(new KeyboardEvent(type, { code, key: event.key, repeat: event.repeat, bubbles: true, cancelable: true }));
-  }, true);
-}
+installKeyboardMapping(window, () => duelActive || ui.getActiveScreen() === 'hud', () => save.accessibility.keys);
 
 window.addEventListener('keydown', (e) => {
   if (e.repeat) return;

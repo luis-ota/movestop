@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { ACTIONS, DEFAULT_KEYS, mappedKey, normalizeSettings } from '../src/game/settings';
+import { ACTIONS, DEFAULT_KEYS, bindingLabel, mappedKey, normalizeSettings, reducedMotionEnabled } from '../src/game/settings';
+import { updateBindingHints } from '../src/ui/binding-hints';
 import { defaultSave } from '../src/game/save';
 
 describe('accessibility settings normalization', () => {
@@ -31,5 +32,21 @@ describe('accessibility settings normalization', () => {
     expect(mappedKey('ArrowUp', keys)).toBeNull();
     expect(mappedKey('KeyQ', keys)).toBe('KeyQ');
     expect(mappedKey('Escape', keys)).toBe('Escape');
+  });
+
+  test('formats labels and writes them as text rather than markup', () => {
+    const keys = { ...DEFAULT_KEYS, up: 'ArrowUp', slash: '<img>' };
+    expect(bindingLabel('move', keys)).toBe('Up arrow / A / S / D');
+    const element = { dataset: { binding: 'slash' }, textContent: '', innerHTML: 'unchanged' };
+    const root = { querySelectorAll: () => [element] } as unknown as ParentNode;
+    updateBindingHints(root, keys);
+    expect(element.textContent).toBe('<img>');
+    expect(element.innerHTML).toBe('unchanged');
+  });
+
+  test('either the local or system preference enables reduced motion', () => {
+    expect(reducedMotionEnabled(false, false)).toBe(false);
+    expect(reducedMotionEnabled(true, false)).toBe(true);
+    expect(reducedMotionEnabled(false, true)).toBe(true);
   });
 });
