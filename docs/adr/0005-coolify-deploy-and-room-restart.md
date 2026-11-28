@@ -13,6 +13,11 @@ deployment, and check `/healthz` and the home page (`docs/DEPLOY.md`).
 
 - Configuration and secrets live only in Coolify environment variables. No `.env`
   files on the server, in the repo or in containers.
+- Before the forced deploy, the workflow PATCHes the application with the image
+  tag set to the commit SHA and the health check reapplied: enabled, path
+  `/healthz`, port `8788`, host `127.0.0.1`. Host `127.0.0.1` is used because
+  `localhost` can resolve to `::1` on Alpine while the Bun process only listens on
+  IPv4.
 - A deploy is accepted only when the deployment is `finished`, the stored tag
   equals the SHA, and `/healthz` plus `/` return 200.
 - Rollback is a PATCH to the previous SHA followed by a POST deploy.

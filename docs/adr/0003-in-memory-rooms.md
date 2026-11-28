@@ -5,7 +5,7 @@
 ## Context
 
 Matches are short (first to 3 rounds, `DUEL_ROUNDS_TO_WIN = 3`). The project runs
-on a zero-cost budget (see `~/.agents/INFRA.md`), with no database for the duel.
+on a zero-cost hosting budget, with no database for the duel.
 
 ## Decision
 
