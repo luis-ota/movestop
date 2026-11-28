@@ -45,6 +45,73 @@ class FakeWindow {
 const makeEvent = (type: string, init: KeyboardEventInit) => new FakeKey(type, init) as unknown as KeyboardEvent;
 
 describe('keyboard mapping dispatch', () => {
+  test('focused HUD controls retain native keys in campaign, duel and global handlers', () => {
+    const win = new FakeWindow();
+    const original = globalThis.window;
+    Object.defineProperty(globalThis, 'window', { configurable: true, value: win });
+    try {
+      const keys = new Set<string>();
+      let shots = 0;
+      let resets = 0;
+      let globals = 0;
+      const game = { state: 'playing', keys, canvas: { addEventListener() {} }, releaseInputs() { resets++; keys.clear(); }, trySlash() {}, tryParry() {}, tryDash() {}, trySpecial() {}, tryShoot() { shots++; } };
+      (Game.prototype as unknown as { bindInput: (this: typeof game) => void }).bindInput.call(game);
+      const actions: string[] = [];
+      const moves: number[][] = [];
+      const client = { setAim() {}, setMove(x: number, z: number) { moves.push([x, z]); }, action(action: string) { actions.push(action); }, setFiring() {} };
+      const duelGame = { setDuelAim() {}, setDuelMove() {}, duelLocalAction() {}, setDuelFiring() {} };
+      const duel = new DuelInput(client as unknown as DuelClient, duelGame as unknown as Game);
+      duel.attach();
+      win.addEventListener('keydown', guardGlobalKeyDown(() => { globals++; }) as unknown as Handler);
+      let mode = 'campaign';
+      installKeyboardMapping(win as unknown as Window, () => mode, () => DEFAULT_KEYS, makeEvent);
+      const button = { tagName: 'BUTTON' };
+      const nested = { tagName: 'SPAN', closest: () => button };
+      const roleButton = { tagName: 'DIV', closest: () => ({}) };
+      for (const currentMode of ['campaign', 'duel', '']) {
+        mode = currentMode;
+        for (const target of [button, nested, roleButton]) {
+          for (const code of ['Space', 'Enter', 'ArrowUp']) {
+            for (const type of ['keydown', 'keyup']) {
+              const event = new FakeKey(type, { code });
+              event.target = target as unknown as EventTarget;
+              win.dispatchEvent(event);
+              expect(event.defaultPrevented).toBe(false);
+              expect(event.stopped).toBe(false);
+            }
+          }
+        }
+      }
+      const shadowEvent = new FakeKey('keydown', { code: 'Space' }) as FakeKey & { composedPath: () => EventTarget[] };
+      shadowEvent.target = { tagName: 'DIV' } as unknown as EventTarget;
+      shadowEvent.composedPath = () => [button as unknown as EventTarget];
+      win.dispatchEvent(shadowEvent);
+      expect(shadowEvent.defaultPrevented).toBe(false);
+      expect(shadowEvent.stopped).toBe(false);
+      expect(moves).toEqual([]);
+      mode = 'campaign';
+      win.dispatchEvent(new FakeKey('keydown', { code: 'KeyW' }));
+      expect(keys.has('KeyW')).toBe(true);
+      const focus = new FakeKey('focusin');
+      focus.target = button as unknown as EventTarget;
+      win.dispatchEvent(focus);
+      expect(keys.size).toBe(0);
+      const release = new FakeKey('keyup', { code: 'KeyW' });
+      release.target = button as unknown as EventTarget;
+      win.dispatchEvent(release);
+      expect(release.defaultPrevented).toBe(false);
+      expect(release.stopped).toBe(false);
+      expect(resets).toBe(0);
+      expect(shots).toBe(0);
+      expect(actions).toEqual([]);
+      // Only the gameplay W outside a focused control reaches the global guard.
+      expect(globals).toBe(1);
+      duel.detach();
+    } finally {
+      if (original === undefined) Reflect.deleteProperty(globalThis, 'window');
+      else Object.defineProperty(globalThis, 'window', { configurable: true, value: original });
+    }
+  });
   test('actual campaign keyboard listener respects remapping, forms and modifiers', () => {
     const win = new FakeWindow();
     const original = globalThis.window;

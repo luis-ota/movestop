@@ -108,6 +108,7 @@ export class DuelInput {
 
   private onKeyUp = (e: KeyboardEvent): void => {
     if (!['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) return;
+    if (!this.keys.has(e.code)) return;
     this.keys.delete(e.code);
     this.updateMove();
   };

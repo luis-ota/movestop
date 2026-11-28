@@ -1,5 +1,5 @@
 import { canonicalGameKey, type KeyBindings } from './settings';
-import { ignoreKeyDown, isEditableTarget } from './keyboard-context';
+import { ignoreKeyDown, isInteractiveEvent } from './keyboard-context';
 
 /** Adapt physical codes at the window boundary without changing gameplay authority. */
 export function installKeyboardMapping(
@@ -32,10 +32,16 @@ export function installKeyboardMapping(
       const currentMode = getMode();
       if (currentMode !== mode) { release(); mode = currentMode; }
       const physical = event.code;
+      const interactive = isInteractiveEvent(event);
       if (type === 'keyup') {
+        if (interactive) {
+          if (held.size) release();
+          blocked.delete(physical);
+          return;
+        }
         if (blocked.delete(physical)) { event.stopImmediatePropagation(); return; }
         if (!held.has(physical)) {
-          if (!isEditableTarget(event.target) && canonicalGameKey(physical, getKeys()) !== undefined) event.stopImmediatePropagation();
+          if (canonicalGameKey(physical, getKeys()) !== undefined) event.stopImmediatePropagation();
           return;
         }
         const code = held.get(physical)!;
@@ -49,6 +55,10 @@ export function installKeyboardMapping(
         }
         return;
       }
+      if (interactive) {
+        if (held.size) release();
+        return;
+      }
       if (blocked.has(physical)) {
         if (event.repeat) { event.stopImmediatePropagation(); return; }
         blocked.delete(physical);
@@ -59,8 +69,8 @@ export function installKeyboardMapping(
       const code = canonicalGameKey(physical, getKeys());
       if (event.repeat && code !== undefined) { event.stopImmediatePropagation(); return; }
       if (ignoreKeyDown(event)) {
-        // Do not start gameplay, but leave native text entry and browser shortcuts intact.
-        if (!isEditableTarget(event.target) && code !== undefined) event.stopImmediatePropagation();
+        // Do not start gameplay, but leave browser shortcuts intact.
+        if (code !== undefined) event.stopImmediatePropagation();
         return;
       }
       if (code === undefined) return;

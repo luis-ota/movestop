@@ -3747,15 +3747,6 @@ html.accessibility-reduced-motion .flash-special { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .flash-red, .flash-special { display: none; }
 }
-@media (min-width: 900px) {
-  .hud-screen .hud-hints .hint-row,
-  .hud-screen [data-binding].ab-key,
-  .hud-screen [data-binding].focus-key,
-  .online-hud-hints,
-  .online-hud-hints .online-key { font-size: 0.625rem; }
-  .hud-screen [data-binding].focus-key { height: auto; }
-}
-
 /* Readable HUD labels and a 44px pause/mute target, without changing mobile positioning. */
 .hud-screen .hud-right .icon-btn { width: 44px; height: 44px; flex: none; }
 .hud-screen .ammo-label,
