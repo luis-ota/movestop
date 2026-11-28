@@ -3742,3 +3742,93 @@ body.touch .crosshair { display: none !important; }
   outline: 2px solid #fff7e6;
   outline-offset: 3px;
 }
+/* Accessibility settings and opt-in interface motion reduction. */
+.accessibility-settings {
+  box-sizing: border-box;
+  width: min(100%, 680px);
+  max-height: 100%;
+  overflow-y: auto;
+  margin: auto;
+  padding: 24px;
+  background: #172321;
+  color: #fff4e6;
+  font-size: 1rem;
+  line-height: 1.5;
+}
+.accessibility-settings h1 { margin: 0 0 12px; font-size: 1.8rem; }
+.accessibility-settings p { margin: 12px 0; }
+.accessibility-settings fieldset { margin: 24px 0; padding: 16px; border: 1px solid #a99d8d; }
+.accessibility-settings legend { padding: 0 8px; font-weight: bold; }
+.accessibility-settings .settings-motion, .accessibility-settings .settings-key {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 48px;
+}
+.accessibility-settings .settings-motion { justify-content: flex-start; }
+.accessibility-settings input { width: 24px; height: 24px; }
+.accessibility-settings select, .accessibility-settings button {
+  min-height: 44px;
+  padding: 8px 12px;
+  color: #fff4e6;
+  background: #253b37;
+  border: 1px solid #d7c9b5;
+  font: inherit;
+}
+.accessibility-settings button { margin: 8px 12px 8px 0; cursor: pointer; }
+.accessibility-settings :focus-visible { outline: 3px solid #ffde8a; outline-offset: 3px; }
+.accessibility-settings .settings-status { min-height: 1.5em; }
+html.accessibility-reduced-motion *,
+html.accessibility-reduced-motion *::before,
+html.accessibility-reduced-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-iteration-count: 1 !important; scroll-behavior: auto !important; }
+}
+
+/* Keep remapped key names intact and suppress decorative full-screen flashes. */
+.hud-screen [data-binding].focus-key {
+  width: auto;
+  min-width: 12px;
+  padding-inline: 2px;
+  white-space: nowrap;
+}
+html.accessibility-reduced-motion .flash-red,
+html.accessibility-reduced-motion .flash-special { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .flash-red, .flash-special { display: none; }
+}
+/* Readable HUD labels and a 44px pause/mute target, without changing mobile positioning. */
+.hud-screen .hud-right .icon-btn { width: 44px; height: 44px; flex: none; }
+.hud-screen .ammo-label,
+.hud-screen .ammo-value small,
+.hud-screen .ability,
+.hud-screen .ab-key,
+.hud-screen .focus-head,
+.hud-screen .focus-key,
+.hud-screen .focus-pct,
+.hud-screen .hud-objective .obj-label,
+.hud-screen .hud-objective .obj-main,
+.hud-screen .hud-hints .hint-row,
+.hud-screen .time-meter .tm-head,
+.hud-screen .tm-state,
+.hud-screen .hud-stat .k,
+.online-hud .online-score-side,
+.online-hud .online-hud-state,
+.online-hud .online-hud-label,
+.online-hud .online-ammo-value small,
+.online-hud .online-focus-head,
+.online-hud .online-focus-max,
+.online-hud .online-ping,
+.online-hud .online-ping [data-ping-note],
+.online-hud .online-world,
+.online-hud .online-world-label,
+.online-hud .online-hud-hints,
+.online-hud .online-key,
+.online-hud .online-hud-touch { font-size: 0.75rem; }
+.hud-screen .focus-key { width: auto; height: auto; min-width: 1em; }

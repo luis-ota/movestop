@@ -1,6 +1,7 @@
 import type { Game } from '../game/game';
 import type { DuelClient } from './duel-client';
 import { InputSources, type InputSource } from '../game/input-sources';
+import { ignoreKeyDown } from '../game/keyboard-context';
 
 /**
  * Desktop input adapter for the duel. It only produces intents; all combat
@@ -116,13 +117,8 @@ export class DuelInput {
     this.setMove(x, z, 'keyboard');
   }
 
-  private isTyping(target: EventTarget | null): boolean {
-    const el = target as HTMLElement | null;
-    return Boolean(el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable));
-  }
-
   private onKeyDown = (e: KeyboardEvent): void => {
-    if (this.isTyping(e.target)) return;
+    if (ignoreKeyDown(e)) return;
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
     if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
       this.keys.add(e.code);
@@ -139,6 +135,7 @@ export class DuelInput {
 
   private onKeyUp = (e: KeyboardEvent): void => {
     if (!['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) return;
+    if (!this.keys.has(e.code)) return;
     this.keys.delete(e.code);
     this.updateMove();
   };

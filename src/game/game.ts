@@ -28,6 +28,8 @@ import { frameSlot } from './pacing';
 import { NavGrid } from './navigation';
 import { dodgeDirection } from './dodge';
 import { CLOCKMAKER, clockDt, clockmakerAttack, clockmakerClock, clockmakerPhase, clockmakerPosition, evaluateClockmakerFreeze, fanAngles, fanCorridors, forBossAttacks, projectileDt, type ClockmakerAttack, type ClockmakerPhase } from './clockmaker';
+import { reducedMotionEnabled } from './settings';
+import { ignoreKeyDown } from './keyboard-context';
 import {
   byPhase,
   COMBO_FOLLOWUP,
@@ -464,7 +466,10 @@ export class Game {
   private gameGroup = new THREE.Group();
   private menuDirty = true;
   private menuAngle = 0;
-  private readonly reduceMenuMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  private readonly reducedMotionMedia = window.matchMedia('(prefers-reduced-motion: reduce)');
+  private get reduceMotion(): boolean {
+    return reducedMotionEnabled(document.documentElement.classList.contains('accessibility-reduced-motion'), this.reducedMotionMedia.matches);
+  }
 
   private state: GameState = 'idle';
   private mode: 'menu' | 'game' | 'duel' = 'menu';
@@ -675,7 +680,6 @@ export class Game {
 
   setTouchFire(on: boolean): void {
     this.touchFire = on;
-    if (!on) this.touchAim.active = false;
   }
 
   inputShoot(): void {
@@ -1336,7 +1340,7 @@ export class Game {
     this.dir.position.set(mx - 10, 18, mz + 13);
     this.dir.target.position.set(mx, 0, mz);
     this.shake = Math.max(0, this.shake - dt * 2.4);
-    const s = this.shake * this.shake;
+    const s = this.reduceMotion ? 0 : this.shake * this.shake;
     this.shakeOffset.set((Math.random() - 0.5) * s * 1.4, (Math.random() - 0.5) * s, (Math.random() - 0.5) * s * 1.4);
     this.camera.position.add(this.shakeOffset);
     this.camera.lookAt(this.camLook.x + this.shakeOffset.x * 0.4, this.camLook.y, this.camLook.z + this.shakeOffset.z * 0.4);
@@ -1454,10 +1458,7 @@ export class Game {
   private bindInput(): void {
     window.addEventListener('keydown', (e) => {
       // typing in a text field (online room code, etc.) must never reach the game
-      const t = e.target as HTMLElement | null;
-      if (t && (t.isContentEditable || t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) {
-        return;
-      }
+      if (this.state !== 'playing' || ignoreKeyDown(e)) return;
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
       this.keys.add(e.code);
       // Holding a key makes the OS auto-repeat keydown; every action is one press, one try.
@@ -1524,10 +1525,6 @@ export class Game {
   /** While frozen, shooting and parrying remain available; movement actions do not. */
   private isClockmakerFrozen(): boolean {
     return Boolean(this.boss?.alive && this.boss.freeze > 0);
-  }
-
-  private get clockmakerReducedMotion(): boolean {
-    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   }
 
   private tryDash(): void {
@@ -3792,7 +3789,7 @@ export class Game {
     boss.avatar.group.rotation.y = boss.angle;
     boss.opening.position.set(boss.x, 0.07, boss.z);
     boss.opening.visible = boss.recovery > 0;
-    const openingOpacity = this.clockmakerReducedMotion ? 0.8 : 0.5 + 0.35 * Math.sin(this.realTime * 12);
+    const openingOpacity = this.reduceMotion ? 0.8 : 0.5 + 0.35 * Math.sin(this.realTime * 12);
     boss.avatar.setVulnerable(boss.recovery > 0, openingOpacity);
     if (boss.recovery > 0) {
       boss.recovery = Math.max(0, boss.recovery - dt);
@@ -4102,7 +4099,7 @@ export class Game {
     this.dir.position.set(p.x - 10, 18, p.z + 13);
     this.dir.target.position.set(p.x, 0, p.z);
     this.shake = Math.max(0, this.shake - dt * 2.4);
-    const s = this.shake * this.shake;
+    const s = this.reduceMotion ? 0 : this.shake * this.shake;
     this.shakeOffset.set((Math.random() - 0.5) * s * 1.6, (Math.random() - 0.5) * s * 1.2, (Math.random() - 0.5) * s * 1.6);
     this.camera.position.add(this.shakeOffset);
     this.camera.lookAt(this.camLook.x + this.shakeOffset.x * 0.4, this.camLook.y, this.camLook.z + this.shakeOffset.z * 0.4);
@@ -4360,7 +4357,7 @@ export class Game {
   }
 
   private updateMenuCamera(dt?: number): void {
-    this.menuAngle = this.reduceMenuMotion ? 0 : Math.sin(this.realTime * 0.11) * 0.48;
+    this.menuAngle = this.reduceMotion ? 0 : Math.sin(this.realTime * 0.11) * 0.48;
     const narrow = this.camera.aspect < 0.91;
     const target = new THREE.Vector3((narrow ? 2.9 : 0.55) + this.menuAngle, 3.5, 9.1);
     if (dt === undefined) this.camera.position.copy(target);
