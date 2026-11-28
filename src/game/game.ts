@@ -19,6 +19,7 @@ import { buildSandboxLevel } from './sandbox';
 import { frameSlot } from './pacing';
 import { NavGrid } from './navigation';
 import { dodgeDirection } from './dodge';
+import { ACTION_KICK, STOPPED_BELOW, targetTimeScale } from './timeflow';
 import {
   byPhase,
   COMBO_FOLLOWUP,
@@ -183,6 +184,8 @@ interface PlayerState {
   slashWindow: number;
   slashTime: number;
   specialCd: number;
+  /** real seconds the world keeps running after an action (timeflow.ts) */
+  actionPulse: number;
   parryRadius: number;
   invuln: number;
   moving: boolean;
@@ -883,6 +886,7 @@ export class Game {
       slashWindow: 0,
       slashTime: 0,
       specialCd: 0,
+      actionPulse: 0,
       parryRadius,
       invuln: 0,
       moving: false,
@@ -982,6 +986,7 @@ export class Game {
       slashWindow: 0,
       slashTime: 0,
       specialCd: 0,
+      actionPulse: 0,
       avatar: localAvatar,
     };
     this.duelRemote = {
@@ -1323,6 +1328,7 @@ export class Game {
     p.slashWindow = 0;
     p.slashCombo = 0;
     p.specialCd = 0;
+    p.actionPulse = 0;
     p.dashTime = 0;
     this.slowmo = 0;
     this.touchFire = false;
@@ -1485,6 +1491,15 @@ export class Game {
     this.shake = Math.max(this.shake, 0.08);
   }
 
+  /**
+   * An action makes the world move a little (#7): it keeps running at the
+   * action pace for `seconds` of real time, and starts at once.
+   */
+  private pulseTime(p: PlayerState, seconds: number): void {
+    p.actionPulse = Math.max(p.actionPulse, seconds);
+    this.timeScale = Math.max(this.timeScale, ACTION_KICK);
+  }
+
   private tryShoot(): void {
     if (this.mode === 'duel') return;
     const p = this.player;
@@ -1497,6 +1512,7 @@ export class Game {
     }
     if (!this.sandbox?.infiniteAmmo) p.ammo -= 1;
     p.fireCd = 0.2;
+    this.pulseTime(p, p.fireCd);
     this.faceAim(p);
     const dx = Math.sin(p.angle);
     const dz = Math.cos(p.angle);
@@ -1525,6 +1541,7 @@ export class Game {
     const halfArc = finisher ? Math.PI : 1.35;
     p.slashCd = dashing ? 0.16 : 0.26;
     p.slashTime = 0.26;
+    this.pulseTime(p, p.slashCd);
     p.slashCombo = finisher ? 0 : combo + 1;
     p.slashWindow = 0.58;
     p.avatar.slash(combo, dashing);
@@ -1609,6 +1626,7 @@ export class Game {
     this.focus = 0;
     p.specialCd = 0.9;
     p.invuln = Math.max(p.invuln, 1.0);
+    this.pulseTime(p, 0.35);
     this.faceAim(p);
     const angle = p.angle;
     const fromX = p.x;
@@ -1678,6 +1696,7 @@ export class Game {
     p.parryTime = this.difficulty.parryWindow;
     p.parryCd = p.parryMax;
     p.parryRecovery = this.difficulty.parryRecovery;
+    this.pulseTime(p, p.parryRecovery);
     p.avatar.pulseParry();
     this.fx.ring(p.x, p.z, 0x2ee6d0, p.parryRadius * 0.55, 0.22);
     audio.parry();
@@ -2175,10 +2194,16 @@ export class Game {
     }
 
     // The world genuinely stops when the player stops; committed hazards below are the exception.
-    let baseTarget = p.moving || p.dashTime > 0 ? 1 : 0;
-    if (this.slowmo > 0) baseTarget = Math.min(baseTarget, 0.18);
+    // actions count as moving a little: they keep the world running for their own cooldown (#7)
+    const baseTarget = targetTimeScale({
+      moving: p.moving,
+      dashing: p.dashTime > 0,
+      actionPulse: p.actionPulse,
+      guarding: p.parryTime > 0,
+      slowmo: this.slowmo,
+    });
     this.timeScale = damp(this.timeScale, baseTarget, 9, dt);
-    if (this.timeScale < 0.005) this.timeScale = 0;
+    if (this.timeScale < STOPPED_BELOW) this.timeScale = 0;
     const simDt = dt * this.timeScale;
     this.levelTime += simDt;
     audio.setIntensity(this.timeScale);
@@ -2192,6 +2217,7 @@ export class Game {
     p.slashCd = Math.max(0, p.slashCd - dt);
     p.slashWindow = Math.max(0, p.slashWindow - dt);
     p.specialCd = Math.max(0, p.specialCd - dt);
+    p.actionPulse = Math.max(0, p.actionPulse - dt);
     p.invuln = Math.max(0, p.invuln - dt);
     this.slowmo = Math.max(0, this.slowmo - dt);
     if (this.touchFire) this.tryShoot();

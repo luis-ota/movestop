@@ -320,6 +320,40 @@ async function navigationAroundCover(page: Page): Promise<void> {
   check('controle: sem navegação ela fica presa no U', without < 1.5, { aproximou: +without.toFixed(2) });
 }
 
+/** #7: slashing in place keeps the world running, so enemies answer. */
+async function actionsMoveTime(page: Page): Promise<void> {
+  await resetArena(page, true);
+  await spawnNear(page, 'gunner', 0, -7);
+  const before = await page.evaluate(() => {
+    const g = (window as any).__MOVESTOP__.game;
+    const e = g.enemies.find((n: any) => n.alive && n.type === 'gunner');
+    return { x: e.x, z: e.z, t: g.levelTime };
+  });
+  // slash away from it: the swing must not reach it, only the world clock matters
+  const box = (await page.locator('canvas').first().boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height - 20);
+  // wait for the world to settle to a full stop before acting
+  await page.waitForFunction(() => (window as any).__MOVESTOP__.game.timeScale === 0, null, { timeout: 3000 });
+  for (let i = 0; i < 8; i++) {
+    await page.keyboard.press('KeyF');
+    await page.waitForTimeout(280);
+  }
+  const after = await page.evaluate(() => {
+    const g = (window as any).__MOVESTOP__.game;
+    const e = g.enemies.find((n: any) => n.alive && n.type === 'gunner');
+    return { x: e.x, z: e.z, t: g.levelTime };
+  });
+  const worldTime = after.t - before.t;
+  const enemyMoved = Math.hypot(after.x - before.x, after.z - before.z);
+  check('cortar parado faz o tempo do mundo andar', worldTime > 0.4, { segundosDoMundo: +worldTime.toFixed(2) });
+  check('cortar parado dá tempo para o inimigo reagir', enemyMoved > 0.3, { metros: +enemyMoved.toFixed(2) });
+  await page.waitForFunction(() => (window as any).__MOVESTOP__.game.timeScale === 0, null, { timeout: 3000 });
+  const idle = await page.evaluate(() => (window as any).__MOVESTOP__.game.levelTime);
+  await page.waitForTimeout(600);
+  const idleAfter = await page.evaluate(() => (window as any).__MOVESTOP__.game.levelTime);
+  check('sem agir, o tempo volta a parar', idleAfter === idle, { delta: idleAfter - idle });
+}
+
 /** Counts how many dodges start while shooting at a gunner `range` metres away. */
 async function dodgesOn(page: Page, difficulty: 'hard' | 'impossible', range = 10): Promise<number> {
   await page.evaluate((d) => {
@@ -707,6 +741,7 @@ await runE2E({
     ninjaStrike,
     ninjaParry,
     navigationAroundCover,
+    actionsMoveTime,
     dodgeOnlyOnImpossible,
     roninParriesBullets,
     roninShurikenFan,
