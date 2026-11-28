@@ -391,6 +391,15 @@ const SETTLE_FRAMES = 60;
 /** Shared empty list: no allocation per frame when dodging is off. */
 const NO_THREATS: readonly never[] = [];
 
+/**
+ * Campaign camera (#11): high and steep (~50 degrees down) so the whole arena
+ * reads around the player, including what is behind them. It used to sit low
+ * (7.15 m up, 9.9 m back, looking 4.2 m ahead: ~20 degrees), spending a third
+ * of the screen on the horizon. `fit` in updateCamera still pulls it back on
+ * narrow screens.
+ */
+const CAMERA_RIG = { height: 10.2, back: 9.2, lookY: 0.8, lookAhead: 2.4 };
+
 /** Height a sky arrow starts falling from, and its shared mesh parts. */
 const SKY_ARROW_HEIGHT = 5;
 const SKY_ARROW_GEO = new THREE.BoxGeometry(0.1, 1.3, 0.1);
@@ -3973,8 +3982,9 @@ export class Game {
     const ahead = 0.08;
     const baseX = p.x + (p.aimX - p.x) * ahead;
     const baseZ = p.z;
-    const wanted = new THREE.Vector3(baseX, 7.15 * fit, baseZ + 9.9 * fit);
-    const look = new THREE.Vector3(baseX, 2.0, baseZ - 4.2);
+    const rig = CAMERA_RIG;
+    const wanted = new THREE.Vector3(baseX, rig.height * fit, baseZ + rig.back * fit);
+    const look = new THREE.Vector3(baseX, rig.lookY, baseZ - rig.lookAhead);
     if (this.camSnap) {
       this.camera.position.copy(wanted);
       this.camLook.copy(look);
