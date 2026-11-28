@@ -116,6 +116,8 @@ export interface HudState {
   maxHp: number;
   dash: number;
   parry: number;
+  fireCooldown: number;
+  slashCooldown: number;
   unarmed: boolean;
   focus: number;
   bossHp: number;
@@ -4129,6 +4131,8 @@ export class Game {
       maxHp: p.maxHp,
       dash: p.dashMax > 0 ? 1 - p.dashCd / p.dashMax : 1,
       parry: p.parryMax > 0 ? 1 - p.parryCd / p.parryMax : 1,
+      fireCooldown: p.fireCd,
+      slashCooldown: p.slashCd,
       unarmed: p.ammo <= 0 && (this.level?.ammo ?? 0) === 0,
       focus: this.focus,
       bossHp: bar.hp,

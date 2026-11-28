@@ -26,6 +26,7 @@ import type { HudState, LevelInfo } from '../game/game';
 import { formatBRL, recoveryKey, restorePayments, syncPayments, paidWallet, savedRecoveryKey, RecoveryKeyReplacementError } from '../game/payments';
 import * as THREE from 'three';
 import { PlayerAvatar } from '../game/voxel';
+import { CooldownFeedback, TouchFireSources, loadDragToFire, saveDragToFire } from './mobile-controls';
 
 export type ShopTab = 'personagens' | 'temas' | 'rastros' | 'melhorias' | 'moedas';
 
@@ -261,6 +262,10 @@ export class UI {
   private touchAimId = -1;
   private touchMoveId = -1;
   private touchFireId = -1;
+  private dragToFire = false;
+  private touchFireSources: TouchFireSources;
+  private fireFeedback = new CooldownFeedback();
+  private slashFeedback = new CooldownFeedback();
   private toasts!: HTMLElement;
   private currentPackId: string | null = null;
   /** Valid restore key waiting for explicit replacement confirmation; never persisted. */
@@ -276,6 +281,8 @@ export class UI {
     this.root = root;
     this.getSave = getSave;
     this.actions = actions;
+    this.touchFireSources = new TouchFireSources((on) => this.actions.touchFire(on));
+    try { this.dragToFire = loadDragToFire(window.localStorage); } catch { /* Use the default. */ }
     this.root.innerHTML = `
       <div class="screen menu-screen" data-screen="menu"></div>
       <div class="screen" data-screen="levels"></div>
@@ -302,6 +309,7 @@ export class UI {
           <span class="aim-hint">Drag to aim</span>
         </div>
         <div class="touch-actions">
+          <button class="touch-fire-mode" type="button" aria-pressed="${this.dragToFire}">Drag fire: ${this.dragToFire ? 'on' : 'off'}</button>
           <button class="touch-btn t-fire" data-touch="fire" aria-label="Fire"><span>Fire</span><span class="touch-ammo">0 ammo</span></button>
           <button class="touch-btn t-dash" data-touch="dash" aria-label="Dash">Dash</button>
           <button class="touch-btn t-iai" data-touch="special" aria-label="Iai">Iai</button>
@@ -525,6 +533,7 @@ export class UI {
 
   private resetTouch(): void {
     this.actions.touchMove(0, 0);
+    this.touchFireSources.reset();
     this.actions.touchFire(false);
     this.touchMoveId = -1;
     this.touchAimId = -1;
@@ -534,6 +543,21 @@ export class UI {
   }
 
   private bindTouch(): void {
+    const mode = this.root.querySelector<HTMLButtonElement>('.touch-fire-mode')!;
+    const hint = this.root.querySelector<HTMLElement>('.aim-hint')!;
+    const syncMode = () => {
+      mode.setAttribute('aria-pressed', String(this.dragToFire));
+      mode.textContent = `Drag fire: ${this.dragToFire ? 'on' : 'off'}`;
+      hint.textContent = this.dragToFire ? 'Drag to aim and fire' : 'Drag to aim';
+    };
+    syncMode();
+    mode.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.dragToFire = !this.dragToFire;
+      try { saveDragToFire(window.localStorage, this.dragToFire); } catch { /* Keep the session preference. */ }
+      this.touchFireSources.set('aim', this.dragToFire && this.touchAimId !== -1);
+      syncMode();
+    });
     const stick = this.root.querySelector('#touch-stick') as HTMLElement;
     const knob = this.root.querySelector('.stick-knob') as HTMLElement;
     if (stick && knob) {
@@ -613,6 +637,7 @@ export class UI {
           dy /= len;
         }
         this.actions.touchAim(dx, dy, false);
+        this.touchFireSources.set('aim', this.dragToFire);
       });
       aim.addEventListener('pointermove', (e) => {
         if (e.pointerId !== this.touchAimId) return;
@@ -628,9 +653,11 @@ export class UI {
         if (e.pointerId !== this.touchAimId) return;
         this.touchAimId = -1;
         aim.classList.remove('aiming');
+        this.touchFireSources.set('aim', false);
       };
       aim.addEventListener('pointerup', end);
       aim.addEventListener('pointercancel', end);
+      aim.addEventListener('lostpointercapture', end);
     }
 
     this.root.querySelectorAll<HTMLElement>('.touch-btn').forEach((btn) => {
@@ -641,7 +668,7 @@ export class UI {
         else if (action === 'dash') this.actions.touchDash();
         else if (action === 'special') this.actions.touchSpecial();
         else if (action === 'fullscreen') this.actions.fullscreen();
-        else if (action === 'fire') this.actions.touchFire(true);
+        else if (action === 'fire') this.touchFireSources.set('button', true);
       };
       btn.addEventListener('pointerdown', (e) => {
         if (action === 'fire' && this.touchFireId !== -1) return;
@@ -661,7 +688,7 @@ export class UI {
         if (action === 'fire') {
           if (e.pointerId !== this.touchFireId) return;
           this.touchFireId = -1;
-          this.actions.touchFire(false);
+          this.touchFireSources.set('button', false);
         }
         btn.classList.remove('pressed');
       };
@@ -1187,7 +1214,11 @@ export class UI {
     this.hudRefs.time.textContent = fmtTime(hud.time);
     this.hudRefs.dash.style.width = `${Math.round(Math.max(0, Math.min(1, hud.dash)) * 100)}%`;
     this.hudRefs.parry.style.width = `${Math.round(Math.max(0, Math.min(1, hud.parry)) * 100)}%`;
-    for (const [action, progress] of [['dash', hud.dash], ['parry', hud.parry]] as const) {
+    for (const [action, progress] of [
+      ['dash', hud.dash], ['parry', hud.parry],
+      ['fire', this.fireFeedback.update(hud.fireCooldown)],
+      ['slash', this.slashFeedback.update(hud.slashCooldown)],
+    ] as const) {
       const button = this.root.querySelector<HTMLElement>(`.t-${action}`);
       button?.style.setProperty('--touch-ready', `${Math.round(Math.max(0, Math.min(1, progress)) * 100)}%`);
       button?.classList.toggle('cooling', progress < 1);

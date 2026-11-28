@@ -3705,11 +3705,32 @@ body.touch .crosshair { display: none !important; }
   white-space: nowrap;
 }
 .touch-actions .t-dash.cooling,
-.touch-actions .t-parry.cooling {
+.touch-actions .t-parry.cooling,
+.touch-actions .t-fire.cooling,
+.touch-actions .t-slash.cooling {
   background: conic-gradient(rgba(232, 201, 132, 0.65) var(--touch-ready), rgba(13, 20, 18, 0.8) 0);
   color: #fff;
 }
 .touch-actions .t-fire:focus-visible {
+  outline: 2px solid #fff7e6;
+  outline-offset: 3px;
+}
+.touch-actions .touch-fire-mode {
+  position: absolute;
+  right: 140px;
+  bottom: 72px;
+  min-height: 44px;
+  padding: 0 9px;
+  border: 1px solid rgba(243, 239, 228, 0.5);
+  border-radius: 8px;
+  background: rgba(13, 20, 18, 0.9);
+  color: #fff7e6;
+  font: 600 10px var(--sans);
+  white-space: nowrap;
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+.touch-actions .touch-fire-mode:focus-visible {
   outline: 2px solid #fff7e6;
   outline-offset: 3px;
 }
