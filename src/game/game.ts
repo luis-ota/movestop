@@ -14,8 +14,16 @@ import {
   type CloakTuning,
   type StalkTuning,
   type StrikeTuning,
+  type Spawn,
 } from './levels';
 import { buildSandboxLevel } from './sandbox';
+import {
+  FLOOR_GLYPHS,
+  createSpawnRandom,
+  drawSpawnSeed,
+  selectSpawnCell,
+  type SpawnRandom,
+} from './spawn';
 import { frameSlot } from './pacing';
 import { NavGrid } from './navigation';
 import { dodgeDirection } from './dodge';
@@ -467,6 +475,9 @@ export class Game {
   private boss: Boss | null = null;
   private fx: FX;
 
+  /** seed of the current attempt, and the RNG its randomized spawns are drawn from (spawn.ts) */
+  private spawnSeed = 0;
+  private spawnRandom: SpawnRandom = createSpawnRandom(0);
   private waveIndex = -1;
   private nextWaveTimer = -1;
   private completionPending = false;
@@ -615,6 +626,11 @@ export class Game {
     return this.levelIndex;
   }
 
+  /** Seed of the current attempt: the same seed replays the same randomized spawns. */
+  getSpawnSeed(): number {
+    return this.spawnSeed;
+  }
+
   isPaused(): boolean {
     return this.state === 'paused';
   }
@@ -695,18 +711,19 @@ export class Game {
     audio.setIntensity(0.2);
   }
 
-  startLevel(index: number, autoStart = false): void {
+  /** `seed` replays an attempt; omitted, the attempt draws a new one. */
+  startLevel(index: number, autoStart = false, seed?: number): void {
     const authored = LEVELS[Math.max(0, Math.min(LEVELS.length - 1, index))];
     this.sandbox = null;
-    this.loadLevel(expandLevel(authored, 9), index, autoStart);
+    this.loadLevel(expandLevel(authored, 9), index, autoStart, seed);
   }
 
   // ---------------------------------------------------------------- sandbox
 
   /** Dev arena: no waves, no progress, no rewards; enemies are spawned by hand. */
-  startSandbox(): void {
+  startSandbox(seed?: number): void {
     this.sandbox ??= { invulnerable: false, infiniteAmmo: true };
-    this.loadLevel(buildSandboxLevel(), this.levelIndex, true);
+    this.loadLevel(buildSandboxLevel(), this.levelIndex, true, seed);
   }
 
   isSandbox(): boolean {
@@ -801,7 +818,11 @@ export class Game {
     return { timeScale: this.timeScale, enemies: this.enemies.filter((e) => e.alive).length };
   }
 
-  private loadLevel(level: LevelDef, index: number, autoStart: boolean): void {
+  private loadLevel(level: LevelDef, index: number, autoStart: boolean, seed = drawSpawnSeed()): void {
+    // one seed per attempt: a retry (restartLevel) draws a new one
+    const random = createSpawnRandom(seed);
+    this.spawnSeed = random.seed;
+    this.spawnRandom = random;
     // reloading keeps the state ('briefing' -> 'briefing' on a difficulty change)
     this.wake();
     this.currentBiomeId = getBiome(level.id).id;
@@ -2030,39 +2051,32 @@ export class Game {
     const spawns = this.level.waves[index];
     if (!spawns) return;
     for (const spawn of spawns) {
-      const pos = this.safeSpawn(spawn.at[0], spawn.at[1]);
+      const pos = this.placeSpawn(spawn);
       this.spawnEnemy(spawn.type, pos.x, pos.z);
     }
   }
 
-  private safeSpawn(row: number, col: number): { x: number; z: number } {
+  /**
+   * Where a spawn appears (rules in spawn.ts): a seeded draw from its safe area,
+   * or the authored cell if nothing in the level is safe. Judged against the
+   * player's current cell, so reachability is checked fresh for every spawn.
+   */
+  private placeSpawn(spawn: Spawn): { x: number; z: number } {
     const level = this.level!;
-    const wants: { x: number; z: number } = { x: col - this.halfW, z: row - this.halfH };
-    const blocked = (x: number, z: number) => {
-      for (const c of this.colliders) {
-        if (!c.active) continue;
-        if (x > c.minX - 0.5 && x < c.maxX + 0.5 && z > c.minZ - 0.5 && z < c.maxZ + 0.5) return true;
-      }
-      return false;
-    };
     const p = this.player;
-    const farEnough = (x: number, z: number) => !p || Math.hypot(x - p.x, z - p.z) > 3.6;
-    const notBehindCamera = (x: number, z: number) => !p || !(z > p.z + 2.4 && Math.abs(x - p.x) < 10);
-    if (!blocked(wants.x, wants.z) && farEnough(wants.x, wants.z) && notBehindCamera(wants.x, wants.z)) return wants;
-    const candidates = this.floorCellList
-      .filter((cell) => {
-        if (cell.row <= 0 || cell.col <= 0 || cell.row >= level.grid.length - 1 || cell.col >= level.grid[0].length - 1)
-          return false;
-        return !blocked(cell.x, cell.z) && farEnough(cell.x, cell.z) && notBehindCamera(cell.x, cell.z);
-      })
-      .sort((a, b) => {
-        if (!p) return 0;
-        const da = Math.hypot(a.x - p.x, a.z - p.z);
-        const db = Math.hypot(b.x - p.x, b.z - p.z);
-        return db - da;
-      });
-    if (candidates.length > 0) return { x: candidates[0].x, z: candidates[0].z };
-    return wants;
+    if (p) this.nav?.update(this.colliders, p.x, p.z);
+    const nav = this.nav;
+    const cell = selectSpawnCell(spawn, this.spawnRandom, {
+      rows: level.grid.length,
+      cols: level.grid[0].length,
+      cells: this.floorCellList,
+      player: p ? { x: p.x, z: p.z } : null,
+      colliders: this.colliders,
+      occupied: this.enemies.filter((e) => e.alive).map((e) => ({ x: e.x, z: e.z })),
+      isFloor: (cell) => FLOOR_GLYPHS.includes(level.grid[cell.row][cell.col]),
+      isReachable: (cell) => !nav || Number.isFinite(nav.distanceAt(nav.cellOf(cell.x, cell.z))),
+    });
+    return cell ?? { x: spawn.at[1] - this.halfW, z: spawn.at[0] - this.halfH };
   }
 
   private spawnEnemy(type: EnemyType, x: number, z: number): void {
@@ -2136,7 +2150,7 @@ export class Game {
     ];
     for (let i = 0; i < count; i++) {
       const spot = spots[(this.boss.addsSpawned + i) % spots.length];
-      const pos = this.safeSpawn(spot[0], spot[1]);
+      const pos = this.placeSpawn({ type: 'gunner', at: spot, fixed: true });
       this.spawnEnemy(i % 2 === 0 ? 'gunner' : 'burster', pos.x, pos.z);
       this.fx.ring(pos.x, pos.z, 0xffb02e, 1.4, 0.55);
       this.boss.addsSpawned++;
