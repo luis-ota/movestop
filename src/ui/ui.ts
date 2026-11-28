@@ -26,7 +26,7 @@ import type { HudState, LevelInfo } from '../game/game';
 import { formatBRL, recoveryKey, restorePayments, syncPayments, paidWallet, savedRecoveryKey, RecoveryKeyReplacementError } from '../game/payments';
 import * as THREE from 'three';
 import { PlayerAvatar } from '../game/voxel';
-import { CooldownFeedback, TouchFireSources, loadDragToFire, saveDragToFire } from './mobile-controls';
+import { cooldownFeedback, TouchFireSources, loadDragToFire, saveDragToFire } from './mobile-controls';
 
 export type ShopTab = 'personagens' | 'temas' | 'rastros' | 'melhorias' | 'moedas';
 
@@ -264,8 +264,6 @@ export class UI {
   private touchFireId = -1;
   private dragToFire = false;
   private touchFireSources: TouchFireSources;
-  private fireFeedback = new CooldownFeedback();
-  private slashFeedback = new CooldownFeedback();
   private toasts!: HTMLElement;
   private currentPackId: string | null = null;
   /** Valid restore key waiting for explicit replacement confirmation; never persisted. */
@@ -310,10 +308,10 @@ export class UI {
         </div>
         <div class="touch-actions">
           <button class="touch-fire-mode" type="button" aria-pressed="${this.dragToFire}">Drag fire: ${this.dragToFire ? 'on' : 'off'}</button>
-          <button class="touch-btn t-fire" data-touch="fire" aria-label="Fire"><span>Fire</span><span class="touch-ammo">0 ammo</span></button>
+          <button class="touch-btn t-fire cooldown-unknown" data-touch="fire" aria-label="Fire, Unavailable"><span>Fire</span><span class="touch-ammo">0 ammo</span><span class="touch-cooldown">Unavailable</span></button>
           <button class="touch-btn t-dash" data-touch="dash" aria-label="Dash">Dash</button>
           <button class="touch-btn t-iai" data-touch="special" aria-label="Iai">Iai</button>
-          <button class="touch-btn t-slash" data-touch="slash" aria-label="Cortar">Cortar</button>
+          <button class="touch-btn t-slash cooldown-unknown" data-touch="slash" aria-label="Slash, Unavailable"><span>Slash</span><span class="touch-cooldown">Unavailable</span></button>
           <button class="touch-btn t-parry" data-touch="parry" aria-label="Aparar">Aparo</button>
           <button class="touch-btn t-fullscreen" data-touch="fullscreen" aria-label="Tela cheia">${ICONS.fullscreen}</button>
         </div>
@@ -1214,14 +1212,20 @@ export class UI {
     this.hudRefs.time.textContent = fmtTime(hud.time);
     this.hudRefs.dash.style.width = `${Math.round(Math.max(0, Math.min(1, hud.dash)) * 100)}%`;
     this.hudRefs.parry.style.width = `${Math.round(Math.max(0, Math.min(1, hud.parry)) * 100)}%`;
-    for (const [action, progress] of [
-      ['dash', hud.dash], ['parry', hud.parry],
-      ['fire', this.fireFeedback.update(hud.fireCooldown)],
-      ['slash', this.slashFeedback.update(hud.slashCooldown)],
-    ] as const) {
+    for (const [action, progress] of [['dash', hud.dash], ['parry', hud.parry]] as const) {
       const button = this.root.querySelector<HTMLElement>(`.t-${action}`);
       button?.style.setProperty('--touch-ready', `${Math.round(Math.max(0, Math.min(1, progress)) * 100)}%`);
       button?.classList.toggle('cooling', progress < 1);
+    }
+    for (const [action, remaining] of [['fire', hud.fireCooldown], ['slash', hud.slashCooldown]] as const) {
+      const button = this.root.querySelector<HTMLElement>(`.t-${action}`);
+      if (!button) continue;
+      const feedback = cooldownFeedback(remaining);
+      button.classList.toggle('cooling', feedback.state === 'cooling');
+      button.classList.toggle('cooldown-unknown', feedback.state === 'unknown');
+      button.querySelector<HTMLElement>('.touch-cooldown')!.textContent = feedback.label;
+      const state = feedback.state === 'cooling' ? `${feedback.label} remaining` : feedback.label;
+      button.setAttribute('aria-label', `${action === 'fire' ? 'Fire' : 'Slash'}, ${state}`);
     }
     const focus = Math.max(0, Math.min(100, hud.focus));
     this.hudRefs.focus.style.width = `${Math.round(focus)}%`;

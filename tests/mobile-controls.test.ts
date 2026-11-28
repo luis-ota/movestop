@@ -1,22 +1,22 @@
 import { describe, expect, it } from 'bun:test';
-import { CooldownFeedback, TouchFireSources, cooldownProgress, loadDragToFire, saveDragToFire } from '../src/ui/mobile-controls';
+import { cooldownFeedback, TouchFireSources, loadDragToFire, saveDragToFire } from '../src/ui/mobile-controls';
 
 describe('mobile controls', () => {
-  it('normalizes and clamps cooldown progress', () => {
-    expect(cooldownProgress(0, 0)).toBe(1);
-    expect(cooldownProgress(0.1, 0.2)).toBe(0.5);
-    expect(cooldownProgress(0.3, 0.2)).toBe(0);
-    expect(cooldownProgress(1, 0)).toBe(0);
-    expect(cooldownProgress(NaN, 1)).toBe(1);
+  it('shows the actual remaining time even for a first sample mid-cooldown', () => {
+    expect(cooldownFeedback(0.08)).toEqual({ state: 'cooling', label: 'Cooling 0.08s' });
+    expect(cooldownFeedback(0.001)).toEqual({ state: 'cooling', label: 'Cooling 0.01s' });
   });
 
-  it('tracks observed cooldown starts, recovery, and subsequent starts', () => {
-    const feedback = new CooldownFeedback();
-    expect(feedback.update(0.2)).toBe(0);
-    expect(feedback.update(0.1)).toBe(0.5);
-    expect(feedback.update(0)).toBe(1);
-    expect(feedback.update(0.16)).toBe(0);
-    expect(feedback.update(0.08)).toBe(0.5);
+  it('does not infer durations when consecutive cooldowns differ', () => {
+    expect(cooldownFeedback(0.2)).toEqual({ state: 'cooling', label: 'Cooling 0.20s' });
+    expect(cooldownFeedback(0.16)).toEqual({ state: 'cooling', label: 'Cooling 0.16s' });
+    expect(cooldownFeedback(0)).toEqual({ state: 'ready', label: 'Ready' });
+  });
+
+  it('does not report invalid values as ready', () => {
+    for (const value of [NaN, Infinity, -Infinity, -1]) {
+      expect(cooldownFeedback(value)).toEqual({ state: 'unknown', label: 'Unavailable' });
+    }
   });
 
   it('defaults to dedicated fire and tolerates unavailable storage', () => {
