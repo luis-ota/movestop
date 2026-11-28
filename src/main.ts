@@ -112,11 +112,16 @@ document.addEventListener('webkitfullscreenchange', syncFullscreenButton);
 
 let ui!: UI;
 let game!: Game;
+let touchFiring = false;
+let touchAimDirection = { x: 0, z: -1 };
 
 game = new Game(
   canvas,
   {
-    onHud: (hud) => ui?.updateHud(hud),
+    onHud: (hud) => {
+      touchAimDirection = { x: Math.sin(hud.playerAngle), z: Math.cos(hud.playerAngle) };
+      ui?.updateHud(hud);
+    },
     onLevelReady: (info) => {
       currentLevelId = info.level.id;
       reviveCount = 0;
@@ -213,16 +218,20 @@ const actions: UIActions = {
     else game.setTouchMove(x, z);
   },
   touchAim: (x, z, fire) => {
+    touchAimDirection = { x, z };
     if (duelActive && duelInput) {
       duelInput.setAim(x, z);
       if (fire) duelInput.setFiring(true);
     } else {
       game.setTouchAim(x, z, fire);
+      if (touchFiring && !fire) game.setTouchFire(true);
     }
   },
   touchFire: (on) => {
+    touchFiring = on;
     if (duelActive && duelInput) duelInput.setFiring(on);
-    else game.setTouchFire(on);
+    else if (on) game.setTouchAim(touchAimDirection.x, touchAimDirection.z, true);
+    else game.setTouchFire(false);
   },
   touchSlash: () => {
     if (duelActive && duelInput) duelInput.action('slash');

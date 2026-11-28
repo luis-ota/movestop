@@ -260,6 +260,7 @@ export class UI {
   private touchIai!: HTMLElement;
   private touchAimId = -1;
   private touchMoveId = -1;
+  private touchFireId = -1;
   private toasts!: HTMLElement;
   private currentPackId: string | null = null;
   /** Valid restore key waiting for explicit replacement confirmation; never persisted. */
@@ -298,9 +299,10 @@ export class UI {
         </div>
         <div class="touch-aim" id="touch-aim">
           <div class="aim-stick"><i class="aim-knob"></i></div>
-          <span class="aim-hint">Arraste para mirar e atirar</span>
+          <span class="aim-hint">Drag to aim</span>
         </div>
         <div class="touch-actions">
+          <button class="touch-btn t-fire" data-touch="fire" aria-label="Fire"><span>Fire</span><span class="touch-ammo">0 ammo</span></button>
           <button class="touch-btn t-dash" data-touch="dash" aria-label="Dash">Dash</button>
           <button class="touch-btn t-iai" data-touch="special" aria-label="Iai">Iai</button>
           <button class="touch-btn t-slash" data-touch="slash" aria-label="Cortar">Cortar</button>
@@ -526,6 +528,7 @@ export class UI {
     this.actions.touchFire(false);
     this.touchMoveId = -1;
     this.touchAimId = -1;
+    this.touchFireId = -1;
     this.root.querySelectorAll('.touch-stick, .touch-aim').forEach((el) => el.classList.remove('active', 'aiming'));
     this.root.querySelectorAll('.touch-btn').forEach((el) => el.classList.remove('pressed'));
   }
@@ -609,8 +612,7 @@ export class UI {
           dx /= len;
           dy /= len;
         }
-        this.actions.touchAim(dx, dy, true);
-        this.actions.touchFire(true);
+        this.actions.touchAim(dx, dy, false);
       });
       aim.addEventListener('pointermove', (e) => {
         if (e.pointerId !== this.touchAimId) return;
@@ -619,14 +621,13 @@ export class UI {
         moveRing(dx, dy);
         if (Math.hypot(dx, dy) > 7) {
           const len = Math.hypot(dx, dy);
-          this.actions.touchAim(dx / len, dy / len, true);
+          this.actions.touchAim(dx / len, dy / len, false);
         }
       });
       const end = (e: PointerEvent) => {
         if (e.pointerId !== this.touchAimId) return;
         this.touchAimId = -1;
         aim.classList.remove('aiming');
-        this.actions.touchFire(false);
       };
       aim.addEventListener('pointerup', end);
       aim.addEventListener('pointercancel', end);
@@ -640,10 +641,13 @@ export class UI {
         else if (action === 'dash') this.actions.touchDash();
         else if (action === 'special') this.actions.touchSpecial();
         else if (action === 'fullscreen') this.actions.fullscreen();
+        else if (action === 'fire') this.actions.touchFire(true);
       };
       btn.addEventListener('pointerdown', (e) => {
+        if (action === 'fire' && this.touchFireId !== -1) return;
         e.preventDefault();
         e.stopPropagation();
+        if (action === 'fire') this.touchFireId = e.pointerId;
         btn.classList.add('pressed');
         btn.setPointerCapture(e.pointerId);
         try {
@@ -653,10 +657,17 @@ export class UI {
         }
         fire();
       });
-      const release = () => btn.classList.remove('pressed');
+      const release = (e: PointerEvent) => {
+        if (action === 'fire') {
+          if (e.pointerId !== this.touchFireId) return;
+          this.touchFireId = -1;
+          this.actions.touchFire(false);
+        }
+        btn.classList.remove('pressed');
+      };
       btn.addEventListener('pointerup', release);
       btn.addEventListener('pointercancel', release);
-      btn.addEventListener('pointerleave', release);
+      btn.addEventListener('lostpointercapture', release);
     });
   }
 
@@ -1145,6 +1156,8 @@ export class UI {
     if (key !== this.lastHudKey) {
       this.lastHudKey = key;
       this.hudRefs.ammo.textContent = String(hud.ammo);
+      const touchAmmo = this.root.querySelector('.touch-ammo');
+      if (touchAmmo) touchAmmo.textContent = `${hud.ammo} ammo`;
       this.hudRefs.ammoNote.textContent = hud.ammo === 0 ? 'vazio' : 'restantes';
       this.hudRefs.pips.innerHTML = Array.from({ length: Math.min(12, hud.ammo) }, () => '<i class="ammo-pip"></i>').join('');
       this.hudRefs.hp.innerHTML = Array.from({ length: hud.maxHp }, (_, i) => `<i class="hp-cell ${i < hud.hp ? '' : 'lost'}"></i>`).join('');
@@ -1174,6 +1187,11 @@ export class UI {
     this.hudRefs.time.textContent = fmtTime(hud.time);
     this.hudRefs.dash.style.width = `${Math.round(Math.max(0, Math.min(1, hud.dash)) * 100)}%`;
     this.hudRefs.parry.style.width = `${Math.round(Math.max(0, Math.min(1, hud.parry)) * 100)}%`;
+    for (const [action, progress] of [['dash', hud.dash], ['parry', hud.parry]] as const) {
+      const button = this.root.querySelector<HTMLElement>(`.t-${action}`);
+      button?.style.setProperty('--touch-ready', `${Math.round(Math.max(0, Math.min(1, progress)) * 100)}%`);
+      button?.classList.toggle('cooling', progress < 1);
+    }
     const focus = Math.max(0, Math.min(100, hud.focus));
     this.hudRefs.focus.style.width = `${Math.round(focus)}%`;
     this.hudRefs.focusBox.classList.toggle('ready', focus >= 100);
