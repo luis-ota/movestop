@@ -558,6 +558,7 @@ export class EnemyAvatar {
 
 export class BossAvatar {
   readonly group = new THREE.Group();
+  private disposed = false;
   private vulnerabilityAura: THREE.Mesh;
   private armorMat: THREE.MeshStandardMaterial;
   private trimMat: THREE.MeshStandardMaterial;
@@ -658,6 +659,23 @@ export class BossAvatar {
     this.vulnerabilityAura.visible = open;
     (this.vulnerabilityAura.material as THREE.MeshBasicMaterial).opacity = opacity;
     this.eyeMat.emissiveIntensity = open ? 0.2 : 1.2;
+  }
+
+  /** The voxel box and contact texture are shared; all other mesh resources belong to this avatar. */
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.group.removeFromParent();
+    const geometries = new Set<THREE.BufferGeometry>();
+    const materials = new Set<THREE.Material>();
+    this.group.traverse((object) => {
+      const mesh = object as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      if (mesh.geometry !== box) geometries.add(mesh.geometry);
+      for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) materials.add(material);
+    });
+    for (const geometry of geometries) geometry.dispose();
+    for (const material of materials) material.dispose();
   }
 
   setCharge(v: number): void {

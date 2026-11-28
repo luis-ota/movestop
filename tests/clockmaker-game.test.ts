@@ -8,7 +8,7 @@ function encounter() {
   const game: any = Object.create(Game.prototype);
   Object.defineProperty(game, 'clockmakerReducedMotion', { value: false, configurable: true });
   const noop = () => {};
-  const avatar = { group: new THREE.Group(), animate: noop, setCharge: noop, setVulnerable: noop, flash: noop };
+  const avatar = { group: new THREE.Group(), animate: noop, setCharge: noop, setVulnerable: noop, flash: noop, dispose: noop };
   const boss: any = {
     alive: true, x: 0, z: 5, targetX: 0, targetZ: 5, phase: 3, angle: 0,
     hp: 15, maxHp: 15, freeze: 0, recovery: 0, windup: 0.01, attack: 'freeze',
@@ -159,5 +159,80 @@ describe('Clockmaker production integration', () => {
     expect(spawned).toBe(true);
     expect(owned.alive).toBe(false);
     expect(unrelated.alive).toBe(true);
+  });
+});
+
+describe('Clockmaker GPU resource lifecycle', () => {
+  test.each(['replacement', 'death', 'reset'])('%s disposes owned avatar and telegraph resources once, preserving shared assets', (path) => {
+    const priorDocument = (globalThis as any).document;
+    (globalThis as any).document = {
+      createElement: () => ({ getContext: () => ({ createRadialGradient: () => ({ addColorStop() {} }), fillRect() {} }) }),
+    };
+    try {
+      const { game } = encounter();
+      game.boss = null;
+      game.colliders = [];
+      game.sandbox = {};
+      game.level = {};
+      game.halfW = game.halfH = 20;
+      game.duelBullets = new Map();
+      game.releaseInputs = () => {};
+      game.spawnBoss({ boss: { at: [0, 0], hp: 15 } }, 0, 5);
+      const boss = game.boss;
+      const peer = new BossAvatar(0xff0000);
+      const peerGeometry = new Set<THREE.BufferGeometry>();
+      peer.group.traverse((object) => { if ((object as THREE.Mesh).isMesh) peerGeometry.add((object as THREE.Mesh).geometry); });
+      const counts = new Map<THREE.BufferGeometry | THREE.Material | THREE.Texture, number>();
+      const watch = (resource: THREE.BufferGeometry | THREE.Material | THREE.Texture) => {
+        if (counts.has(resource)) return;
+        counts.set(resource, 0);
+        resource.addEventListener('dispose', () => counts.set(resource, counts.get(resource)! + 1));
+      };
+      const owned = new Set<THREE.BufferGeometry | THREE.Material>();
+      const shared = new Set<THREE.BufferGeometry | THREE.Texture>();
+      boss.avatar.group.traverse((object: THREE.Object3D) => {
+        const mesh = object as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        if (peerGeometry.has(mesh.geometry)) shared.add(mesh.geometry);
+        else owned.add(mesh.geometry);
+        for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+          owned.add(material);
+          const texture = (material as THREE.MeshBasicMaterial).map;
+          if (texture) shared.add(texture);
+        }
+      });
+      boss.marks.traverse((object: THREE.Object3D) => {
+        const mesh = object as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        owned.add(mesh.geometry);
+        for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) owned.add(material);
+      });
+      expect(shared.size).toBeGreaterThanOrEqual(2);
+      expect(owned.size).toBeGreaterThan(10);
+      for (const resource of [...owned, ...shared]) watch(resource);
+      expect(boss.avatar.group.parent).toBe(game.gameGroup);
+      expect(boss.marks.parent).toBe(game.gameGroup);
+      if (path === 'replacement') game.sandboxSpawnBoss();
+      else if (path === 'death') {
+        boss.hp = 1;
+        boss.recovery = 1;
+        game.damageBoss();
+      } else game.disposeLevel();
+      expect(boss.avatar.group.parent).toBeNull();
+      expect(boss.marks.parent).toBeNull();
+      for (const resource of owned) expect(counts.get(resource)).toBe(1);
+      for (const resource of shared) expect(counts.get(resource)).toBe(0);
+      // Repeated cleanup, including a later reset after death, must not redispose resources.
+      if (path === 'death') game.removeBoss();
+      boss.avatar.dispose();
+      for (const resource of owned) expect(counts.get(resource)).toBe(1);
+      for (const resource of shared) expect(counts.get(resource)).toBe(0);
+      if (path === 'replacement') game.removeBoss();
+      peer.dispose();
+      for (const resource of shared) expect(counts.get(resource)).toBe(0);
+    } finally {
+      if (priorDocument === undefined) delete (globalThis as any).document;
+      else (globalThis as any).document = priorDocument;
+    }
   });
 });

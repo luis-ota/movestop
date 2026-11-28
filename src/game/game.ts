@@ -801,7 +801,7 @@ export class Game {
     if (boss.alive) this.disposeBossMarks(boss);
     boss.alive = false;
     boss.collider.active = false;
-    boss.avatar.group.visible = false;
+    boss.avatar.dispose();
     this.boss = null;
   }
 
@@ -3871,7 +3871,7 @@ export class Game {
       this.clearBossAttacks(boss);
       boss.alive = false;
       boss.collider.active = false;
-      boss.avatar.group.visible = false;
+      boss.avatar.dispose();
       this.disposeBossMarks(boss);
       this.fx.shock(boss.x, boss.z, 0xff3b2e, 5);
       this.fx.debris(boss.x, 1.4, boss.z, 0xffb02e, 30, 7, 0.14);
