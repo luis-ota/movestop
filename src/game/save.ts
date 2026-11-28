@@ -1,5 +1,5 @@
 import { DEFAULT_OWNED, DEFAULT_SKIN, DEFAULT_THEME, DEFAULT_TRAIL } from './catalog';
-import { isDifficulty, type Difficulty } from './difficulty';
+import { DEFAULT_DIFFICULTY, isDifficulty, type Difficulty } from './difficulty';
 import { LEVELS } from './levels';
 
 /** v2: the Ronin duel became level 7 (see migrateV1). */
@@ -35,7 +35,7 @@ export function defaultSave(): SaveData {
     skin: DEFAULT_SKIN,
     theme: DEFAULT_THEME,
     trail: DEFAULT_TRAIL,
-    difficulty: 'hard',
+    difficulty: DEFAULT_DIFFICULTY,
     unlocked: 1,
     stars: {},
     best: {},

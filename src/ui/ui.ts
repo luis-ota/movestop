@@ -21,7 +21,7 @@ import {
   SkinDef,
 } from '../game/catalog';
 import type { SaveData } from '../game/save';
-import { DIFFICULTIES, DIFFICULTY_ORDER, getDifficulty, type Difficulty } from '../game/difficulty';
+import { DIFFICULTIES, DIFFICULTY_ORDER, getDifficulty, isDifficulty, type Difficulty } from '../game/difficulty';
 import type { HudState, LevelInfo } from '../game/game';
 import { formatBRL } from '../game/payments';
 import * as THREE from 'three';
@@ -385,7 +385,7 @@ export class UI {
         this.actions.begin();
         break;
       case 'difficulty':
-        if (el.dataset.difficulty === 'easy' || el.dataset.difficulty === 'hard' || el.dataset.difficulty === 'impossible') {
+        if (isDifficulty(el.dataset.difficulty)) {
           this.actions.setDifficulty(el.dataset.difficulty);
         }
         break;

@@ -6,6 +6,7 @@ import { ENEMY_DEFS } from '../src/game/levels';
 describe('desvio de tiros', () => {
   it('só existe no Impossível', () => {
     expect(DIFFICULTIES.easy.enemyDodge).toBe(false);
+    expect(DIFFICULTIES.normal.enemyDodge).toBe(false);
     expect(DIFFICULTIES.hard.enemyDodge).toBe(false);
     expect(DIFFICULTIES.impossible.enemyDodge).toBe(true);
   });

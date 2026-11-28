@@ -11,7 +11,7 @@ Shooter voxel de samurai em que o tempo só anda quando você anda. Vite + Three
 
 MOVESTOP é para quem gosta de ação com precisão, estética voxel e desafios de domínio do tempo. O jogo tem uma campanha de nove fases (com o midboss Ronin e o chefe O Relojoeiro) e um duelo 1v1 online com servidor autoritativo, matchmaking, salas privadas, rounds e controles de toque.
 
-Stack principal: **TypeScript**, **Three.js**, **Bun**, **Vite** e **Playwright** para verificação manual/E2E. O repositório inclui 140 testes automatizados (`bun test`) de movimento, navegação e IA dos inimigos, combate, dificuldade, save, ritmo de quadros, protocolo, rounds, snapshots, abuso e política de proxy, além de verificações no navegador (`bun run test:e2e`).
+Stack principal: **TypeScript**, **Three.js**, **Bun**, **Vite** e **Playwright** para verificação manual/E2E. O repositório inclui 147 testes automatizados (`bun test`) de movimento, navegação e IA dos inimigos, combate, dificuldade, save, ritmo de quadros, protocolo, rounds, snapshots, abuso e política de proxy, além de verificações no navegador (`bun run test:e2e`).
 
 <p align="center">
   <img src="docs/assets/movestop-duel.jpg" alt="Duelo online do MOVESTOP no pátio de outono" width="720">
@@ -65,10 +65,11 @@ O HUD no celular mantém munição, vida, objetivo e tempo; radar e dicas de tec
 
 ## Dificuldade
 
-A campanha tem três modos, escolhidos no briefing antes de entrar:
+A campanha tem quatro modos, escolhidos no briefing antes de entrar:
 
 - **Fácil:** mais vida e munição; inimigos mais lentos e menos frequentes.
-- **Difícil:** padrão recomendado; inimigos mais rápidos e agressivos. Escudos levam dois tiros ou um corte.
+- **Normal:** middle pace between Easy and Hard. Default for new saves.
+- **Difícil:** inimigos mais rápidos e agressivos. Escudos levam dois tiros ou um corte.
 - **Impossível:** inimigos resistentes, implacáveis, com menos munição e invulnerabilidade curta; contato também machuca. O aparo é mais exigente.
 
 As novas ameaças da campanha incluem o **Artilheiro**, cujo círculo de impacto continua em tempo real, e o **Monge**, cujas placas congelam com o mundo. Pedras rachadas podem ser destruídas e deixar de proteger você.
@@ -105,7 +106,7 @@ bun run dev        # Vite em :5173; /ws é proxiado para :8788
 - `src/ui/online.ts` / `src/online.css` — lobby, fila, HUD e resultado do duelo.
 - `src/multiplayer/` — transporte WebSocket e adaptador de input.
 - `server/` — servidor autoritativo, salas, validação e hardening.
-- `tests/` — 140 testes de movimento, navegação, IA, dificuldade, save, ritmo de quadros, protocolo, rounds, combate, snapshots, abuso e IP de proxy.
+- `tests/` — 147 testes de movimento, navegação, IA, dificuldade, save, ritmo de quadros, protocolo, rounds, combate, snapshots, abuso e IP de proxy.
 - `e2e/` — verificações no navegador: inimigos no sandbox, renderização e economia de energia.
 
 ## Open source
