@@ -32,13 +32,31 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: oven-sh/setup-bun@v2
+      - name: Set up Bun
+        id: setup-bun
+        uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.4
 
-      - name: Instalar dependências
+      - name: Restore Bun package cache
+        id: bun-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-${{ runner.arch }}-bun-${{ steps.setup-bun.outputs.bun-version }}-${{ hashFiles('bun.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-bun-${{ steps.setup-bun.outputs.bun-version }}-
+
+      - name: Install dependencies
         timeout-minutes: 5
         run: bun install --frozen-lockfile
+
+      # Save immediately so a later test or deploy failure does not discard the package cache.
+      - name: Save Bun package cache
+        if: steps.bun-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ steps.bun-cache.outputs.cache-primary-key }}
 
       - name: Testes antes de publicar
         timeout-minutes: 5
