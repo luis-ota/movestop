@@ -474,6 +474,13 @@ export interface Spawn {
   type: EnemyType;
   /** [row, col] on the grid */
   at: [number, number];
+  /**
+   * Hand-drawn encounter (tutorial, midboss): always appears on `at`.
+   * Otherwise the enemy is drawn from the safe cells near `at` (see spawn.ts).
+   */
+  fixed?: boolean;
+  /** radius in metres of the random area around `at`; spawn.ts has the default */
+  jitter?: number;
 }
 
 export interface LevelDef {
@@ -527,14 +534,15 @@ export const LEVELS: LevelDef[] = [
     fireScale: 1,
     speedScale: 1,
     hint: 'Mova-se para o tempo andar. Clique para atirar. Perto do inimigo, F corta.',
+    // tutorial: fixed, so the first lesson always starts where it was drawn
     waves: [
       [
-        { type: 'gunner', at: [3, 10] },
-        { type: 'gunner', at: [7, 14] },
+        { type: 'gunner', at: [3, 10], fixed: true },
+        { type: 'gunner', at: [7, 14], fixed: true },
       ],
       [
-        { type: 'gunner', at: [2, 13] },
-        { type: 'gunner', at: [9, 3] },
+        { type: 'gunner', at: [2, 13], fixed: true },
+        { type: 'gunner', at: [9, 3], fixed: true },
       ],
     ],
   },
@@ -788,7 +796,8 @@ export const LEVELS: LevelDef[] = [
     fireScale: 1,
     speedScale: 1,
     hint: 'Balas não passam. Depois do golpe pesado ele fica aberto: corte. Ao ser atingido ele recua e atira flechas.',
-    waves: [[{ type: 'ronin', at: [4, 8] }]],
+    // midboss: fixed arena position
+    waves: [[{ type: 'ronin', at: [4, 8], fixed: true }]],
   },
   {
     id: 8,
