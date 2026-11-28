@@ -19,7 +19,7 @@ export function renderSettings(screen: HTMLElement, save: SaveData): void {
     <label class="settings-motion"><input type="checkbox" data-settings-motion ${save.accessibility.reducedMotion ? 'checked' : ''}> Reduce motion</label>
     <p>System reduced-motion preferences also apply. Camera shake and screen flashes are reduced; gameplay movement and effects remain visible.</p>
     <fieldset><legend>Keyboard controls</legend>
-      <p>Choose a different physical key for each action. Escape remains reserved for navigation.</p>
+      <p>Choose a different physical key for each action. Escape is reserved for navigation and M for mute.</p>
       ${ACTIONS.map((action) => `<label class="settings-key"><span>${LABELS[action]}</span><select data-settings-key="${action}">${options(save.accessibility.keys[action])}</select></label>`).join('')}
     </fieldset>
     <p class="settings-status" role="status" aria-live="polite"></p>

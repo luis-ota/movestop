@@ -12,6 +12,7 @@ import { DuelInput } from './multiplayer/duel-input';
 import { OnlineUI } from './ui/online';
 import type { DuelSnapshot } from './shared/duel';
 import { installKeyboardMapping } from './game/keyboard-mapping';
+import { guardGlobalKeyDown } from './game/keyboard-context';
 
 try {
   await document.fonts.load('700 120px "Noto Serif JP"');
@@ -32,6 +33,7 @@ let onlineUI: OnlineUI;
 let duelClient: DuelClient | null = null;
 let duelInput: DuelInput | null = null;
 let duelActive = false;
+let releaseKeyboard = () => {};
 let duelResultShown = false;
 let duelGeneration = 0;
 let lastRoomCode: string | null = null;
@@ -154,6 +156,7 @@ const actions: UIActions = {
   setDifficulty: (difficulty) => setDifficulty(difficulty),
   pause: () => {
     if (game.getState() !== 'playing' && game.getState() !== 'briefing') return;
+    releaseKeyboard();
     game.pause();
     ui.showPause();
   },
@@ -162,6 +165,7 @@ const actions: UIActions = {
     ui.showHUD();
   },
   restart: () => {
+    releaseKeyboard();
     if (game.isSandbox()) {
       startSandboxArena();
       return;
@@ -173,6 +177,7 @@ const actions: UIActions = {
     game.startLevel(idx, true);
   },
   quitToMenu: () => {
+    releaseKeyboard();
     game.showMenu();
     ui.showMenu();
   },
@@ -375,6 +380,7 @@ function cancelQueue(): void {
 
 function startDuelMatch(side: 0 | 1): void {
   if (duelActive || !duelClient) return;
+  releaseKeyboard();
   duelActive = true;
   duelResultShown = false;
   duelLocalId = duelClient.localId ?? duelLocalId;
@@ -422,6 +428,7 @@ function startDuelMatch(side: 0 | 1): void {
 
 function endDuelMatch(info: DuelEndInfo): void {
   if (!duelActive && duelResultShown) return;
+  releaseKeyboard();
   duelActive = false;
   duelResultShown = true;
   duelInput?.detach();
@@ -437,6 +444,7 @@ function endDuelMatch(info: DuelEndInfo): void {
 }
 
 function closeOnline(): void {
+  releaseKeyboard();
   duelGeneration += 1;
   duelInput?.detach();
   duelInput = null;
@@ -471,6 +479,7 @@ function applyLoadout(): void {
 }
 
 function startLevel(index: number): void {
+  releaseKeyboard();
   const level = LEVELS[index];
   if (!level) return;
   currentLevelId = level.id;
@@ -576,6 +585,7 @@ function doRevive(): void {
 }
 
 function handleWin(result: GameResult): void {
+  releaseKeyboard();
   const level = LEVELS[result.level - 1];
   if (!level) return;
   const previousStars = save.stars[level.id] ?? 0;
@@ -613,6 +623,7 @@ function handleWin(result: GameResult): void {
 }
 
 function handleDeath(result: GameResult): void {
+  releaseKeyboard();
   const level = LEVELS[result.level - 1];
   if (!level) return;
   const cost = REVIVE_COST + reviveCount * REVIVE_COST_STEP;
@@ -647,10 +658,9 @@ function toggleMute(): void {
 
 // Translate physical bindings into the existing campaign and duel input vocabulary.
 // The game remains responsible for all action validation and online authority.
-installKeyboardMapping(window, () => duelActive || ui.getActiveScreen() === 'hud', () => save.accessibility.keys);
+releaseKeyboard = installKeyboardMapping(window, () => duelActive ? 'duel' : ui.getActiveScreen() === 'hud' ? 'campaign' : '', () => save.accessibility.keys).release;
 
-window.addEventListener('keydown', (e) => {
-  if (e.repeat) return;
+window.addEventListener('keydown', guardGlobalKeyDown((e) => {
   if (ui.getActiveScreen() === 'settings') {
     if (e.code === 'Escape') {
       ui.showMenu();
@@ -698,7 +708,7 @@ window.addEventListener('keydown', (e) => {
       actions.begin();
     }
   }
-});
+}));
 
 window.addEventListener('pointermove', (e) => {
   if (!duelActive) return;
@@ -711,12 +721,15 @@ window.addEventListener('pointerdown', () => audio.init(), { once: true });
 
 // Switching tabs/apps must not leave the campaign running (or keys "held") behind the user's back.
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden || duelActive) return;
+  if (!document.hidden) return;
+  releaseKeyboard();
+  if (duelActive) return;
   game.releaseInputs();
   if (game.getState() === 'playing') actions.pause();
 });
 
 function startSandboxArena(): void {
+  releaseKeyboard();
   game.startSandbox();
   ui.showHUD();
 }

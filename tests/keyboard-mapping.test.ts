@@ -1,9 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import { installKeyboardMapping } from '../src/game/keyboard-mapping';
 import { DEFAULT_KEYS } from '../src/game/settings';
+import { guardGlobalKeyDown } from '../src/game/keyboard-context';
 import { DuelInput } from '../src/multiplayer/duel-input';
 import type { DuelClient } from '../src/multiplayer/duel-client';
-import type { Game } from '../src/game/game';
+import { Game } from '../src/game/game';
 
 type Handler = (event: FakeKey) => void;
 class FakeKey {
@@ -35,7 +36,7 @@ class FakeWindow {
     this.listeners.set(type, (this.listeners.get(type) ?? []).filter((item) => item.fn !== fn));
   }
   dispatchEvent(event: FakeKey): boolean {
-    event.target = this as unknown as EventTarget;
+    event.target ??= this as unknown as EventTarget;
     const list = [...(this.listeners.get(event.type) ?? [])].sort((a, b) => Number(b.capture) - Number(a.capture));
     for (const { fn } of list) { fn(event); if (event.stopped) break; }
     return !event.defaultPrevented;
@@ -44,6 +45,38 @@ class FakeWindow {
 const makeEvent = (type: string, init: KeyboardEventInit) => new FakeKey(type, init) as unknown as KeyboardEvent;
 
 describe('keyboard mapping dispatch', () => {
+  test('actual campaign keyboard listener respects remapping, forms and modifiers', () => {
+    const win = new FakeWindow();
+    const original = globalThis.window;
+    Object.defineProperty(globalThis, 'window', { configurable: true, value: win });
+    try {
+      const keys = new Set<string>();
+      const game = { state: 'playing', keys, canvas: { addEventListener() {} }, releaseInputs() { keys.clear(); }, trySlash() {}, tryParry() {}, tryDash() {}, trySpecial() {}, tryShoot() {} };
+      (Game.prototype as unknown as { bindInput: (this: typeof game) => void }).bindInput.call(game);
+      let bindings = { ...DEFAULT_KEYS };
+      installKeyboardMapping(win as unknown as Window, () => 'campaign', () => bindings, makeEvent);
+      win.dispatchEvent(new FakeKey('keydown', { code: 'KeyW' }));
+      expect(keys.has('KeyW')).toBe(true);
+      bindings = { ...bindings, up: 'KeyZ' };
+      win.dispatchEvent(new FakeKey('keydown', { code: 'KeyW', repeat: true }));
+      win.dispatchEvent(new FakeKey('keyup', { code: 'KeyW' }));
+      expect(keys.size).toBe(0);
+      const form = new FakeKey('keydown', { code: 'KeyZ' });
+      form.target = { tagName: 'SELECT' } as unknown as EventTarget;
+      win.dispatchEvent(form);
+      const shortcut = new FakeKey('keydown', { code: 'KeyZ' });
+      shortcut.ctrlKey = true;
+      win.dispatchEvent(shortcut);
+      expect(keys.size).toBe(0);
+      win.dispatchEvent(new FakeKey('keydown', { code: 'KeyZ' }));
+      expect(keys.has('KeyW')).toBe(true);
+      win.dispatchEvent(new FakeKey('keyup', { code: 'KeyZ' }));
+      expect(keys.size).toBe(0);
+    } finally {
+      if (original === undefined) Reflect.deleteProperty(globalThis, 'window');
+      else Object.defineProperty(globalThis, 'window', { configurable: true, value: original });
+    }
+  });
   test('campaign listeners receive mapped down and release, including modifier changes', () => {
     const win = new FakeWindow();
     const seen: string[] = [];
@@ -76,6 +109,100 @@ describe('keyboard mapping dispatch', () => {
       expect(moves).toEqual([[0, -1], [0, 0]]);
       expect(actions).toEqual(['slash']);
       input.detach();
+    } finally {
+      if (original === undefined) Reflect.deleteProperty(globalThis, 'window');
+      else Object.defineProperty(globalThis, 'window', { configurable: true, value: original });
+    }
+  });
+
+  test('holds original default binding through remap and repeats, releasing only once', () => {
+    const win = new FakeWindow();
+    const seen: string[] = [];
+    let keys = { ...DEFAULT_KEYS };
+    win.addEventListener('keydown', (e) => seen.push(`down:${e.code}`));
+    win.addEventListener('keyup', (e) => seen.push(`up:${e.code}`));
+    installKeyboardMapping(win as unknown as Window, () => 'campaign', () => keys, makeEvent);
+    win.dispatchEvent(new FakeKey('keydown', { code: 'KeyW' }));
+    keys = { ...keys, up: 'KeyZ' };
+    win.dispatchEvent(new FakeKey('keydown', { code: 'KeyW', repeat: true }));
+    win.dispatchEvent(new FakeKey('keyup', { code: 'KeyW' }));
+    expect(seen).toEqual(['down:KeyW', 'up:KeyW']);
+  });
+
+  test('reference counts default aliases and remapped keys for the same action', () => {
+    const win = new FakeWindow();
+    const seen: string[] = [];
+    win.addEventListener('keydown', (e) => seen.push(`down:${e.code}`));
+    win.addEventListener('keyup', (e) => seen.push(`up:${e.code}`));
+    let keys = { ...DEFAULT_KEYS };
+    installKeyboardMapping(win as unknown as Window, () => 'campaign', () => keys, makeEvent);
+    for (const [type, code] of [['keydown', 'KeyW'], ['keydown', 'ArrowUp'], ['keyup', 'KeyW'], ['keyup', 'ArrowUp']]) {
+      win.dispatchEvent(new FakeKey(type, { code }));
+    }
+    expect(seen).toEqual(['down:KeyW', 'up:KeyW']);
+    seen.length = 0;
+    win.dispatchEvent(new FakeKey('keydown', { code: 'KeyW' }));
+    keys = { ...keys, up: 'KeyZ' };
+    win.dispatchEvent(new FakeKey('keydown', { code: 'KeyZ' }));
+    win.dispatchEvent(new FakeKey('keyup', { code: 'KeyW' }));
+    win.dispatchEvent(new FakeKey('keyup', { code: 'KeyZ' }));
+    expect(seen).toEqual(['down:KeyW', 'up:KeyW']);
+  });
+
+  test('releases on form focus, blur and mode changes without reactivating repeats', () => {
+    const win = new FakeWindow();
+    const seen: string[] = [];
+    let mode = 'campaign';
+    win.addEventListener('keydown', (e) => seen.push(`down:${e.code}`));
+    win.addEventListener('keyup', (e) => seen.push(`up:${e.code}`));
+    const mapping = installKeyboardMapping(win as unknown as Window, () => mode, () => DEFAULT_KEYS, makeEvent);
+    win.dispatchEvent(new FakeKey('keydown', { code: 'KeyW' }));
+    const focus = new FakeKey('focusin');
+    focus.target = { tagName: 'INPUT' } as unknown as EventTarget;
+    win.dispatchEvent(focus);
+    win.dispatchEvent(new FakeKey('keydown', { code: 'KeyW', repeat: true }));
+    win.dispatchEvent(new FakeKey('keyup', { code: 'KeyW' }));
+    win.dispatchEvent(new FakeKey('keydown', { code: 'KeyW' }));
+    mode = 'duel';
+    win.dispatchEvent(new FakeKey('keyup', { code: 'KeyW' }));
+    win.dispatchEvent(new FakeKey('keydown', { code: 'KeyW' }));
+    win.dispatchEvent(new FakeKey('blur'));
+    mapping.release();
+    expect(seen).toEqual(['down:KeyW', 'up:KeyW', 'down:KeyW', 'up:KeyW', 'down:KeyW', 'up:KeyW']);
+  });
+
+  test('actual duel input and global shortcuts ignore forms, contenteditable and modifiers', () => {
+    const win = new FakeWindow();
+    const original = globalThis.window;
+    Object.defineProperty(globalThis, 'window', { configurable: true, value: win });
+    try {
+      const actions: string[] = [];
+      let mutes = 0;
+      const client = { setAim() {}, setMove() {}, action(action: string) { actions.push(action); }, setFiring() {} };
+      const game = { setDuelAim() {}, setDuelMove() {}, duelLocalAction() {}, setDuelFiring() {} };
+      const duel = new DuelInput(client as unknown as DuelClient, game as unknown as Game);
+      duel.attach();
+      win.addEventListener('keydown', guardGlobalKeyDown((e) => { if (e.code === 'KeyM') mutes++; }) as unknown as Handler);
+      installKeyboardMapping(win as unknown as Window, () => 'duel', () => DEFAULT_KEYS, makeEvent);
+      for (const target of [{ tagName: 'INPUT' }, { tagName: 'TEXTAREA' }, { tagName: 'SELECT' }, { isContentEditable: true }]) {
+        for (const code of ['KeyF', 'KeyM']) {
+          const event = new FakeKey('keydown', { code });
+          event.target = target as unknown as EventTarget;
+          win.dispatchEvent(event);
+        }
+      }
+      for (const modifier of ['ctrlKey', 'altKey', 'metaKey'] as const) {
+        for (const code of ['KeyF', 'KeyM']) {
+          const event = new FakeKey('keydown', { code });
+          event[modifier] = true;
+          win.dispatchEvent(event);
+        }
+      }
+      expect(actions).toEqual([]);
+      expect(mutes).toBe(0);
+      win.dispatchEvent(new FakeKey('keydown', { code: 'KeyM' }));
+      expect(mutes).toBe(1);
+      duel.detach();
     } finally {
       if (original === undefined) Reflect.deleteProperty(globalThis, 'window');
       else Object.defineProperty(globalThis, 'window', { configurable: true, value: original });

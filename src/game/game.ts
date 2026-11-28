@@ -28,6 +28,7 @@ import { frameSlot } from './pacing';
 import { NavGrid } from './navigation';
 import { dodgeDirection } from './dodge';
 import { reducedMotionEnabled } from './settings';
+import { ignoreKeyDown } from './keyboard-context';
 import {
   byPhase,
   COMBO_FOLLOWUP,
@@ -1413,10 +1414,7 @@ export class Game {
   private bindInput(): void {
     window.addEventListener('keydown', (e) => {
       // typing in a text field (online room code, etc.) must never reach the game
-      const t = e.target as HTMLElement | null;
-      if (t && (t.isContentEditable || t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) {
-        return;
-      }
+      if (this.state !== 'playing' || ignoreKeyDown(e)) return;
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
       this.keys.add(e.code);
       // Holding a key makes the OS auto-repeat keydown; every action is one press, one try.

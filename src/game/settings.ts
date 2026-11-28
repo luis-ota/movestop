@@ -11,7 +11,7 @@ export const DEFAULT_KEYS: KeyBindings = {
   shoot: 'Space', slash: 'KeyF', parry: 'KeyE', dash: 'ShiftLeft', special: 'KeyR',
 };
 export const KEY_OPTIONS = [
-  ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map((letter) => `Key${letter}`),
+  ...'ABCDEFGHIJKLNOPQRSTUVWXYZ'.split('').map((letter) => `Key${letter}`),
   ...'0123456789'.split('').map((digit) => `Digit${digit}`),
   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'ShiftLeft', 'ShiftRight',
 ];
@@ -28,6 +28,15 @@ export function mappedKey(code: string, keys: KeyBindings): string | null {
   if (action) return DEFAULT_KEYS[action];
   const legacy = LEGACY_KEYS[code];
   return legacy && keys[legacy] !== DEFAULT_KEYS[legacy] ? null : code;
+}
+
+/** Canonical gameplay code; undefined means the key is not a gameplay binding. */
+export function canonicalGameKey(code: string, keys: KeyBindings): string | null | undefined {
+  const action = ACTIONS.find((item) => keys[item] === code);
+  if (action) return DEFAULT_KEYS[action];
+  const legacy = LEGACY_KEYS[code];
+  if (!legacy) return undefined;
+  return keys[legacy] === DEFAULT_KEYS[legacy] ? DEFAULT_KEYS[legacy] : null;
 }
 
 export function keyLabel(code: string): string {

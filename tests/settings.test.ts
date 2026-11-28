@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { ACTIONS, DEFAULT_KEYS, bindingLabel, mappedKey, normalizeSettings, reducedMotionEnabled } from '../src/game/settings';
+import { ACTIONS, DEFAULT_KEYS, KEY_OPTIONS, bindingLabel, mappedKey, normalizeSettings, reducedMotionEnabled } from '../src/game/settings';
 import { updateBindingHints } from '../src/ui/binding-hints';
 import { defaultSave } from '../src/game/save';
 
@@ -23,6 +23,11 @@ describe('accessibility settings normalization', () => {
     expect(settings.keys.up).toBe('KeyW');
     expect(settings.keys.down).toBe('KeyS');
     expect(new Set(ACTIONS.map((action) => settings.keys[action])).size).toBe(ACTIONS.length);
+  });
+
+  test('reserves M for mute, including in persisted settings', () => {
+    expect(KEY_OPTIONS).not.toContain('KeyM');
+    expect(normalizeSettings({ keys: { ...DEFAULT_KEYS, slash: 'KeyM' } }).keys.slash).toBe('KeyF');
   });
 
   test('maps new keys and suppresses old bindings without disabling default aliases', () => {

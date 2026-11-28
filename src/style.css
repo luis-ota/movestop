@@ -3755,3 +3755,33 @@ html.accessibility-reduced-motion .flash-special { display: none; }
   .online-hud-hints .online-key { font-size: 0.625rem; }
   .hud-screen [data-binding].focus-key { height: auto; }
 }
+
+/* Readable HUD labels and a 44px pause/mute target, without changing mobile positioning. */
+.hud-screen .hud-right .icon-btn { width: 44px; height: 44px; flex: none; }
+.hud-screen .ammo-label,
+.hud-screen .ammo-value small,
+.hud-screen .ability,
+.hud-screen .ab-key,
+.hud-screen .focus-head,
+.hud-screen .focus-key,
+.hud-screen .focus-pct,
+.hud-screen .hud-objective .obj-label,
+.hud-screen .hud-objective .obj-main,
+.hud-screen .hud-hints .hint-row,
+.hud-screen .time-meter .tm-head,
+.hud-screen .tm-state,
+.hud-screen .hud-stat .k,
+.online-hud .online-score-side,
+.online-hud .online-hud-state,
+.online-hud .online-hud-label,
+.online-hud .online-ammo-value small,
+.online-hud .online-focus-head,
+.online-hud .online-focus-max,
+.online-hud .online-ping,
+.online-hud .online-ping [data-ping-note],
+.online-hud .online-world,
+.online-hud .online-world-label,
+.online-hud .online-hud-hints,
+.online-hud .online-key,
+.online-hud .online-hud-touch { font-size: 0.75rem; }
+.hud-screen .focus-key { width: auto; height: auto; min-width: 1em; }
