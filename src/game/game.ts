@@ -665,6 +665,14 @@ export class Game {
     if (!on) this.touchAim.active = false;
   }
 
+  inputShoot(): void {
+    this.tryShoot();
+  }
+
+  private updateHeldFire(): void {
+    if (this.touchFire) this.tryShoot();
+  }
+
   setPointerAimActive(active: boolean): void {
     this.pointerAimActive = active;
   }
@@ -2225,7 +2233,7 @@ export class Game {
     p.specialCd = Math.max(0, p.specialCd - dt);
     p.invuln = Math.max(0, p.invuln - dt);
     this.slowmo = Math.max(0, this.slowmo - dt);
-    if (this.touchFire) this.tryShoot();
+    this.updateHeldFire();
 
     // movement
     const speed = 4.75;

@@ -83,6 +83,7 @@ test('campaign adapter gives pointer ownership and falls back to held analog aim
   const state = { aim: null as InputVector | null, pointer: false, x: 0, y: 0, fire: false };
   const campaign = new CampaignInput({
     setTouchMove: () => {},
+    inputShoot: () => {},
     setTouchAim: (x, z) => { state.aim = x || z ? { x, z } : null; state.fire = false; },
     setTouchFire: (on) => { state.fire = on; if (!on) state.aim = null; },
     setPointerAimActive: (on) => { state.pointer = on; },
@@ -215,7 +216,7 @@ test('actual duel mouse event reclaims aim even when the vector is unchanged', (
 test('touch aim release never releases a held fire source in campaign or duel', () => {
   let fire = false;
   const campaign = new CampaignInput({
-    setTouchMove: () => {}, setTouchAim: () => { fire = false; },
+    setTouchMove: () => {}, setTouchAim: () => { fire = false; }, inputShoot: () => {},
     setTouchFire: (on) => { fire = on; },
     setPointerAimActive: () => {}, setPointerPosition: () => {},
   });

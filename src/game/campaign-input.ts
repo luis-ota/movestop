@@ -4,6 +4,7 @@ export interface CampaignInputGame {
   setTouchMove(x: number, z: number): void;
   setTouchAim(x: number, z: number, fire?: boolean): void;
   setTouchFire(on: boolean): void;
+  inputShoot(): void;
   setPointerAimActive(active: boolean): void;
   setPointerPosition(x: number, y: number): void;
 }
@@ -30,6 +31,7 @@ export class CampaignInput {
       fire: (on) => {
         this.fire = on;
         game.setTouchFire(on);
+        if (on) game.inputShoot();
         if (!on && this.aim) game.setTouchAim(this.aim.x, this.aim.z);
       },
     });
