@@ -27,6 +27,7 @@ import {
 import { frameSlot } from './pacing';
 import { NavGrid } from './navigation';
 import { dodgeDirection } from './dodge';
+import { CLOCKMAKER, clockmakerAttack, clockmakerClock, clockmakerPhase, clockmakerPosition, fanAngles, type ClockmakerAttack, type ClockmakerPhase } from './clockmaker';
 import {
   byPhase,
   COMBO_FOLLOWUP,
@@ -352,7 +353,7 @@ interface Boss {
   z: number;
   hp: number;
   maxHp: number;
-  phase: number;
+  phase: ClockmakerPhase;
   angle: number;
   cooldown: number;
   windup: number;
@@ -360,6 +361,20 @@ interface Boss {
   avatar: BossAvatar;
   collider: Collider;
   addsSpawned: number;
+  centerX: number;
+  centerZ: number;
+  turn: number;
+  attack: ClockmakerAttack;
+  targetX: number;
+  targetZ: number;
+  aim: number;
+  recovery: number;
+  freeze: number;
+  marks: THREE.Group;
+  destination: THREE.Mesh;
+  opening: THREE.Mesh;
+  attackMark: THREE.Mesh;
+  attackLane: THREE.Mesh;
 }
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
@@ -786,6 +801,7 @@ export class Game {
   private removeBoss(): void {
     const boss = this.boss;
     if (!boss) return;
+    if (boss.alive) this.disposeBossMarks(boss);
     boss.alive = false;
     boss.collider.active = false;
     boss.avatar.group.visible = false;
@@ -2018,6 +2034,30 @@ export class Game {
     };
     this.colliders.push(collider);
     const bossHp = bossHpFor(level.boss.hp, this.loadout.difficulty);
+    const marks = new THREE.Group();
+    const ring = (radius: number, color: number) => {
+      const mesh = new THREE.Mesh(new THREE.RingGeometry(radius * 0.86, radius, 48), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthWrite: false }));
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.y = 0.07;
+      marks.add(mesh);
+      return mesh;
+    };
+    const dial = ring(CLOCKMAKER.radius, 0xb98b42);
+    dial.position.set(x, 0.04, z);
+    for (let i = 0; i < 4; i++) {
+      const mark = ring(0.3, 0xffd76a);
+      const point = clockmakerPosition(x, z, i);
+      mark.position.set(point.x, 0.05, point.z);
+    }
+    const destination = ring(1.15, 0xffb02e);
+    const opening = ring(1.45, 0x7ff7ef);
+    const attackMark = ring(1.5, 0xff3b2e);
+    const attackLane = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 10), new THREE.MeshBasicMaterial({ color: 0xff493b, transparent: true, opacity: 0.25, side: THREE.DoubleSide, depthWrite: false }));
+    attackLane.rotation.x = -Math.PI / 2;
+    attackLane.visible = false;
+    marks.add(attackLane);
+    destination.visible = opening.visible = attackMark.visible = false;
+    this.gameGroup.add(marks);
     this.boss = {
       x,
       z,
@@ -2031,7 +2071,19 @@ export class Game {
       avatar,
       collider,
       addsSpawned: 0,
+      centerX: x, centerZ: z, turn: 0, attack: 'fan', targetX: x, targetZ: z,
+      aim: 0, recovery: 0, freeze: 0, marks, destination, opening, attackMark, attackLane,
     };
+  }
+
+  private disposeBossMarks(boss: Boss): void {
+    this.gameGroup.remove(boss.marks);
+    boss.marks.traverse((object) => {
+      const mesh = object as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.geometry.dispose();
+      (mesh.material as THREE.Material).dispose();
+    });
   }
 
   private spawnWave(index: number): void {
@@ -2193,7 +2245,9 @@ export class Game {
     if (this.slowmo > 0) baseTarget = Math.min(baseTarget, 0.18);
     this.timeScale = damp(this.timeScale, baseTarget, 9, dt);
     if (this.timeScale < 0.005) this.timeScale = 0;
-    const simDt = dt * this.timeScale;
+    const playerSimDt = dt * this.timeScale;
+    const bossClock = this.boss?.alive ? clockmakerClock(this.boss.phase) : 'world';
+    const simDt = clockDt(bossClock, playerSimDt, dt);
     this.levelTime += simDt;
     audio.setIntensity(this.timeScale);
 
@@ -2212,7 +2266,11 @@ export class Game {
 
     // movement
     const speed = 4.75;
-    if (p.dashTime > 0) {
+    if (this.boss?.alive && this.boss.freeze > 0) {
+      p.vx = 0;
+      p.vz = 0;
+      p.dashTime = 0;
+    } else if (p.dashTime > 0) {
       p.dashTime -= dt;
       p.vx = p.dashX * 13.5;
       p.vz = p.dashZ * 13.5;
@@ -2257,7 +2315,7 @@ export class Game {
     this.updateBarrels(simDt);
     this.updateCoins(dt);
     this.updateAmmoPickups(dt);
-    this.updateBoss(simDt, dt);
+    this.updateBoss(playerSimDt, dt);
     this.landscape?.update(simDt, this.timeScale);
     this.separateEnemies();
 
@@ -3669,74 +3727,92 @@ export class Game {
     const boss = this.boss;
     if (!boss || !boss.alive) return;
     const p = this.player!;
+    const elapsed = clockDt(clockmakerClock(boss.phase), simDt, dt);
+    boss.freeze = Math.max(0, boss.freeze - dt);
     boss.avatar.animate(dt, this.timeScale);
-    boss.avatar.group.position.x = boss.x;
-    boss.avatar.group.position.z = boss.z;
-    const target = Math.atan2(p.x - boss.x, p.z - boss.z);
-    boss.angle = angleLerp(boss.angle, target, Math.min(1, simDt * 1.5));
+    boss.avatar.group.position.set(boss.x, 0, boss.z);
+    boss.angle = angleLerp(boss.angle, Math.atan2(p.x - boss.x, p.z - boss.z), Math.min(1, dt * 2));
     boss.avatar.group.rotation.y = boss.angle;
-
-    if (boss.windup > 0) {
-      boss.windup -= dt;
-      boss.avatar.setCharge(clamp(1 - boss.windup / 0.85, 0, 1));
-      if (boss.windup <= 0) {
-        this.bossFire(boss);
-        boss.avatar.setCharge(0);
-        boss.cooldown = boss.phase === 1 ? 2.9 : boss.phase === 2 ? 2.4 : 1.85;
-      }
+    boss.opening.position.set(boss.x, 0.07, boss.z);
+    boss.opening.visible = boss.recovery > 0;
+    if (boss.recovery > 0) {
+      boss.recovery = Math.max(0, boss.recovery - dt);
+      (boss.opening.material as THREE.MeshBasicMaterial).opacity = 0.5 + 0.35 * Math.sin(this.realTime * 12);
       return;
     }
-
-    boss.cooldown -= dt;
-    if (boss.cooldown <= 0) {
-      boss.windup = 0.85;
-      this.fx.ring(boss.x, boss.z, 0xff3b2e, 2.4, 0.5);
+    if (boss.windup > 0) {
+      boss.windup -= elapsed;
+      boss.avatar.setCharge(clamp(1 - boss.windup / CLOCKMAKER.windup[boss.phase - 1], 0, 1));
+      if (boss.windup > 0) return;
+      boss.destination.visible = boss.attackMark.visible = boss.attackLane.visible = false;
+      boss.x = boss.targetX;
+      boss.z = boss.targetZ;
+      Object.assign(boss.collider, { minX: boss.x - 1.2, maxX: boss.x + 1.2, minZ: boss.z - 1.2, maxZ: boss.z + 1.2 });
+      if (boss.attack === 'freeze') {
+        if (Math.hypot(p.x - boss.attackMark.position.x, p.z - boss.attackMark.position.z) < 1.5) {
+          if (p.parryTime > 0) this.fx.shock(p.x, p.z, 0x7ff7ef, 1.5);
+          else boss.freeze = 0.65;
+        }
+      } else {
+        for (const angle of fanAngles(boss.aim, CLOCKMAKER.fanCount[boss.phase - 1])) {
+          this.spawnBullet(boss.x + Math.sin(angle) * 1.25, boss.z + Math.cos(angle) * 1.25, angle, 7.6, 'enemy', 0xff3b2e, 0xffb347, 1.05, true, null, true);
+        }
+      }
+      this.fx.shock(boss.x, boss.z, 0xffb02e, 2);
+      audio.enemyShoot();
+      boss.avatar.setCharge(0);
+      boss.recovery = CLOCKMAKER.recovery[boss.phase - 1];
+      boss.cooldown = CLOCKMAKER.attackCooldown[this.loadout.difficulty][boss.phase - 1];
+      boss.turn++;
+      return;
     }
-  }
-
-  private bossFire(boss: Boss): void {
-    const p = this.player!;
-    const phase = boss.phase;
-    const radialCount = phase === 1 ? 12 : phase === 2 ? 16 : 20;
-    const radialSpeed = phase === 1 ? 4.1 : phase === 2 ? 4.5 : 4.9;
-    const offset = Math.random() * Math.PI * 2;
-    const parryable = phase === 1;
-    for (let i = 0; i < radialCount; i++) {
-      const a = offset + (i / radialCount) * Math.PI * 2;
-      const sx = boss.x + Math.sin(a) * 1.25;
-      const sz = boss.z + Math.cos(a) * 1.25;
-      this.spawnBullet(sx, sz, a, radialSpeed, 'enemy', parryable ? 0xff3b2e : 0xff8a24, parryable ? 0xff5a3c : 0xffb347, parryable ? 1.05 : 1.3, true, null, parryable);
+    boss.cooldown -= elapsed;
+    if (boss.cooldown > 0) return;
+    boss.attack = clockmakerAttack(boss.phase, boss.turn);
+    const destination = clockmakerPosition(boss.centerX, boss.centerZ, boss.turn);
+    destination.x = clamp(destination.x, -this.halfW + 2, this.halfW - 2);
+    destination.z = clamp(destination.z, -this.halfH + 2, this.halfH - 2);
+    resolveCircle(destination, 1.3, this.colliders.filter((collider) => collider !== boss.collider));
+    boss.targetX = destination.x;
+    boss.targetZ = destination.z;
+    boss.aim = Math.atan2(p.x - destination.x, p.z - destination.z);
+    boss.windup = CLOCKMAKER.windup[boss.phase - 1];
+    boss.destination.position.set(destination.x, 0.07, destination.z);
+    boss.destination.visible = true;
+    if (boss.attack === 'freeze') {
+      boss.attackMark.position.set(p.x, 0.07, p.z);
+      boss.attackMark.visible = true;
+    } else {
+      boss.attackLane.position.set(destination.x + Math.sin(boss.aim) * 5, 0.06, destination.z + Math.cos(boss.aim) * 5);
+      boss.attackLane.rotation.z = -boss.aim;
+      boss.attackLane.visible = true;
+      if (boss.attack === 'mines') {
+        for (const offset of [-2, 0, 2]) {
+          this.createHazard('mortar', p.x + Math.cos(boss.aim) * offset, p.z - Math.sin(boss.aim) * offset, 1, boss.windup + 0.8, 'world', null);
+        }
+      }
     }
-    const aimed = phase === 1 ? 3 : phase === 2 ? 4 : 5;
-    const baseAngle = Math.atan2(p.x - boss.x, p.z - boss.z);
-    for (let i = 0; i < aimed; i++) {
-      const spread = (i - (aimed - 1) / 2) * 0.14;
-      const a = baseAngle + spread;
-      const sx = boss.x + Math.sin(a) * 1.15;
-      const sz = boss.z + Math.cos(a) * 1.15;
-      this.spawnBullet(sx, sz, a, 7.6, 'enemy', parryable ? 0xff2e46 : 0xff8a24, parryable ? 0xff2e46 : 0xffb347, parryable ? 1.1 : 1.3, true, null, parryable);
-    }
-    this.fx.sparks(boss.x, 2.6, boss.z, 0xffb02e, 22, 7);
-    this.fx.ring(boss.x, boss.z, 0xffb02e, 2.6, 0.45);
-    this.shake = Math.max(this.shake, 0.35);
-    audio.hit();
-    if (phase >= 2 && boss.addsSpawned < 2) {
-      this.spawnBossAdds(2);
-    }
+    this.fx.ring(destination.x, destination.z, 0xffb02e, 1.5, 0.6);
   }
 
   private damageBoss(): void {
     const boss = this.boss;
     if (!boss || !boss.alive) return;
+    if (boss.recovery <= 0) {
+      this.fx.sparks(boss.x, 1.8, boss.z, 0xffd76a, 3, 2);
+      return;
+    }
     boss.hp -= 1;
     boss.avatar.flash();
     this.fx.sparks(boss.x, 1.8, boss.z, 0xffd76a, 8, 5);
     audio.impact();
     this.shake = Math.max(this.shake, 0.12);
-    const ratio = boss.hp / boss.maxHp;
-    const nextPhase = ratio <= 0.33 ? 3 : ratio <= 0.66 ? 2 : 1;
+    const nextPhase = clockmakerPhase(boss.hp, boss.maxHp);
     if (nextPhase > boss.phase) {
       boss.phase = nextPhase;
+      // End the opening at each hand change so a burst cannot skip a phase.
+      boss.recovery = 0;
+      boss.opening.visible = false;
       this.fx.shock(boss.x, boss.z, 0xff3b2e, 3.4);
       this.shake = Math.max(this.shake, 0.6);
       audio.spawn();
@@ -3745,6 +3821,7 @@ export class Game {
       boss.alive = false;
       boss.collider.active = false;
       boss.avatar.group.visible = false;
+      this.disposeBossMarks(boss);
       this.fx.shock(boss.x, boss.z, 0xff3b2e, 5);
       this.fx.debris(boss.x, 1.4, boss.z, 0xffb02e, 30, 7, 0.14);
       this.fx.confetti(boss.x, boss.z);
