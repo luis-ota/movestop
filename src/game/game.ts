@@ -27,7 +27,7 @@ import {
 import { frameSlot } from './pacing';
 import { NavGrid } from './navigation';
 import { dodgeDirection } from './dodge';
-import { CLOCKMAKER, clockDt, clockmakerAttack, clockmakerClock, clockmakerPhase, clockmakerPosition, fanAngles, fanCorridors, forBossAttacks, parryClockmakerFreeze, projectileDt, type ClockmakerAttack, type ClockmakerPhase } from './clockmaker';
+import { CLOCKMAKER, clockDt, clockmakerAttack, clockmakerClock, clockmakerPhase, clockmakerPosition, evaluateClockmakerFreeze, fanAngles, fanCorridors, forBossAttacks, projectileDt, type ClockmakerAttack, type ClockmakerPhase } from './clockmaker';
 import {
   byPhase,
   COMBO_FOLLOWUP,
@@ -1490,10 +1490,19 @@ export class Game {
     this.touchAim.active = false;
   }
 
+  /** While frozen, shooting and parrying remain available; movement actions do not. */
+  private isClockmakerFrozen(): boolean {
+    return Boolean(this.boss?.alive && this.boss.freeze > 0);
+  }
+
+  private get clockmakerReducedMotion(): boolean {
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
+
   private tryDash(): void {
     if (this.mode === 'duel') return;
     const p = this.player;
-    if (!p || this.state !== 'playing' || p.dashCd > 0) return;
+    if (!p || this.state !== 'playing' || p.dashCd > 0 || this.isClockmakerFrozen()) return;
     const move = this.getMoveVector();
     let dx = move.x;
     let dz = move.z;
@@ -1548,7 +1557,7 @@ export class Game {
   private trySlash(): void {
     if (this.mode === 'duel') return;
     const p = this.player;
-    if (!p || this.state !== 'playing' || p.slashCd > 0) return;
+    if (!p || this.state !== 'playing' || p.slashCd > 0 || this.isClockmakerFrozen()) return;
     this.faceAim(p);
     const dashing = p.dashTime > 0;
     // slashCombo stores the index of the NEXT hit (it used to be incremented twice, skipping hit 2)
@@ -1635,7 +1644,7 @@ export class Game {
   private trySpecial(): void {
     if (this.mode === 'duel') return;
     const p = this.player;
-    if (!p || this.state !== 'playing' || p.specialCd > 0) return;
+    if (!p || this.state !== 'playing' || p.specialCd > 0 || this.isClockmakerFrozen()) return;
     if (this.focus < 100) {
       audio.empty();
       return;
@@ -2272,7 +2281,7 @@ export class Game {
 
     // movement
     const speed = 4.75;
-    if (this.boss?.alive && this.boss.freeze > 0) {
+    if (this.isClockmakerFrozen()) {
       p.vx = 0;
       p.vz = 0;
       p.dashTime = 0;
@@ -3756,9 +3765,11 @@ export class Game {
     boss.avatar.group.rotation.y = boss.angle;
     boss.opening.position.set(boss.x, 0.07, boss.z);
     boss.opening.visible = boss.recovery > 0;
+    const openingOpacity = this.clockmakerReducedMotion ? 0.8 : 0.5 + 0.35 * Math.sin(this.realTime * 12);
+    boss.avatar.setVulnerable(boss.recovery > 0, openingOpacity);
     if (boss.recovery > 0) {
       boss.recovery = Math.max(0, boss.recovery - dt);
-      (boss.opening.material as THREE.MeshBasicMaterial).opacity = 0.5 + 0.35 * Math.sin(this.realTime * 12);
+      (boss.opening.material as THREE.MeshBasicMaterial).opacity = openingOpacity;
       return;
     }
     if (boss.windup > 0) {
@@ -3770,21 +3781,19 @@ export class Game {
       boss.z = boss.targetZ;
       Object.assign(boss.collider, { minX: boss.x - 1.2, maxX: boss.x + 1.2, minZ: boss.z - 1.2, maxZ: boss.z + 1.2 });
       if (boss.attack === 'freeze') {
-        if (Math.hypot(p.x - boss.attackMark.position.x, p.z - boss.attackMark.position.z) < 1.5) {
-          const guard = parryClockmakerFreeze(
-            { x: p.x, z: p.z, angle: p.angle, radius: p.parryRadius, time: p.parryTime, recovery: p.parryRecovery, focus: this.focus },
-            boss, this.hasLOS(p.x, p.z, boss.x, boss.z),
-          );
-          if (guard.parried) {
-            p.parryTime = guard.time;
-            p.parryRecovery = guard.recovery;
-            this.focus = guard.focus;
-            this.fx.ring(p.x, p.z, 0x2ee6d0, p.parryRadius * 0.9, 0.36);
-            this.fx.sparks(p.x, 0.7, p.z, 0xffd76a, 10, 5);
-            this.shake = Math.max(this.shake, 0.14);
-            this.emitHud();
-          } else boss.freeze = 0.65;
-        }
+        const guard = evaluateClockmakerFreeze(
+          { x: p.x, z: p.z, angle: p.angle, radius: p.parryRadius, time: p.parryTime, recovery: p.parryRecovery, focus: this.focus },
+          boss, boss.attackMark.position, this.hasLOS(p.x, p.z, boss.x, boss.z),
+        );
+        if (guard.hit && guard.parried) {
+          p.parryTime = guard.time;
+          p.parryRecovery = guard.recovery;
+          this.focus = guard.focus;
+          this.fx.ring(p.x, p.z, 0x2ee6d0, p.parryRadius * 0.9, 0.36);
+          this.fx.sparks(p.x, 0.7, p.z, 0xffd76a, 10, 5);
+          this.shake = Math.max(this.shake, 0.14);
+          this.emitHud();
+        } else if (guard.hit) boss.freeze = 0.65;
       } else {
         for (const angle of fanAngles(boss.aim, CLOCKMAKER.fanCount[boss.phase - 1])) {
           this.spawnBullet(boss.x + Math.sin(angle) * CLOCKMAKER.bulletOffset, boss.z + Math.cos(angle) * CLOCKMAKER.bulletOffset, angle, CLOCKMAKER.bulletSpeed, 'enemy', 0xff3b2e, 0xffb347, 1.05, true, null, true);
@@ -3853,6 +3862,7 @@ export class Game {
       // End the opening at each hand change so a burst cannot skip a phase.
       boss.recovery = 0;
       boss.opening.visible = false;
+      boss.avatar.setVulnerable(false, 0);
       this.fx.shock(boss.x, boss.z, 0xff3b2e, 3.4);
       this.shake = Math.max(this.shake, 0.6);
       audio.spawn();

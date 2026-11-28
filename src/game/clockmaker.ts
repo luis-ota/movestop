@@ -92,3 +92,14 @@ export function parryClockmakerFreeze(
     ? { parried, time: 0, recovery: Math.min(guard.recovery, 0.1), focus: Math.min(100, guard.focus + 6) }
     : { parried, time: guard.time, recovery: guard.recovery, focus: guard.focus };
 }
+
+/** A wall blocks both the marked impact and its parry, using the same sight result. */
+export function evaluateClockmakerFreeze(
+  guard: Parameters<typeof parryClockmakerFreeze>[0],
+  source: { x: number; z: number },
+  mark: { x: number; z: number },
+  hasLineOfSight: boolean,
+): ReturnType<typeof parryClockmakerFreeze> & { hit: boolean } {
+  const hit = hasLineOfSight && Math.hypot(guard.x - mark.x, guard.z - mark.z) < 1.5;
+  return { ...parryClockmakerFreeze(guard, source, hit), hit };
+}

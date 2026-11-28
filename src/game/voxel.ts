@@ -558,6 +558,7 @@ export class EnemyAvatar {
 
 export class BossAvatar {
   readonly group = new THREE.Group();
+  private vulnerabilityAura: THREE.Mesh;
   private armorMat: THREE.MeshStandardMaterial;
   private trimMat: THREE.MeshStandardMaterial;
   private faceMat: THREE.MeshStandardMaterial;
@@ -644,6 +645,19 @@ export class BossAvatar {
     );
     // the eye glows with the charge; hands and orbiters are animated groups
     mergeStaticParts(this.group, [eye]);
+    this.vulnerabilityAura = new THREE.Mesh(
+      new THREE.TorusGeometry(1.35, 0.045, 8, 48),
+      new THREE.MeshBasicMaterial({ color: 0x7ff7ef, transparent: true, opacity: 0.8, depthWrite: false }),
+    );
+    this.vulnerabilityAura.position.y = 1.65;
+    this.vulnerabilityAura.visible = false;
+    this.group.add(this.vulnerabilityAura);
+  }
+
+  setVulnerable(open: boolean, opacity: number): void {
+    this.vulnerabilityAura.visible = open;
+    (this.vulnerabilityAura.material as THREE.MeshBasicMaterial).opacity = opacity;
+    this.eyeMat.emissiveIntensity = open ? 0.2 : 1.2;
   }
 
   setCharge(v: number): void {
