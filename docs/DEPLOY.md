@@ -20,12 +20,18 @@ allows existing matches up to 25 seconds to finish; a forced stop can interrupt 
 
 On SIGTERM/SIGINT the old process reports `/healthz` as 503, rejects new WebSocket
 upgrades with 503 and `Retry-After: 5`, and tells existing waiting clients to
-reconnect. Existing matched sockets continue until their room closes or the
-25-second deadline expires; remaining rooms then close without a fabricated
-result. There is no persistent queue, room migration, or automatic browser retry.
+reconnect. Quick-match clients retry locally for at most 60 seconds with jittered
+backoff and cancellation; private room requests and active matches are not
+automatically retried. Existing matched sockets continue until their room closes
+or the 25-second deadline expires; remaining rooms then close without a
+fabricated result. There is no persistent queue or room migration.
 
-Configure the container stop grace period to exceed 25.5 seconds (at least 30
-seconds), and verify the actual Coolify setting before relying on it. Traefik
+The current production container inspection returned `StopTimeout=<nil>`; the
+Coolify application API did not expose a stop-grace field. The actual timeout
+used by Coolify's stop command remains unverified. This is an operational blocker
+to guaranteeing the 25-second drain. Configure and verify an effective stop
+grace period exceeding 25.5 seconds (at least 30 seconds) before relying on it.
+Traefik
 may stop routing new requests to an unhealthy backend, but existing upgraded
 connections depend on the actual proxy and deployment configuration. Whether
 Coolify overlaps containers and preserves those connections has not been

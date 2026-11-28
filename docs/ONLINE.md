@@ -108,16 +108,22 @@ On `SIGTERM` or `SIGINT`, `/healthz` reports `503`, `ok: false`, and
 `draining: true`. New WebSocket upgrades receive HTTP 503 and `Retry-After: 5`;
 existing sockets cannot join, create a room, or start quick match. Idle and
 waiting players receive the existing `error` message with code
-`SERVER_DRAINING` and are disconnected. They must reconnect and retry: this is
-not a persistent queue, and private room codes do not survive a restart.
+`SERVER_DRAINING` and are disconnected. Quick-match clients queue locally and
+retry with exponential backoff and jitter for at most 60 seconds; the waiting
+screen offers cancellation. A failed initial upgrade is also retried because
+browsers cannot inspect its HTTP status. No queue is stored on the dying server
+or transferred between processes. This is not a durable or FIFO queue; closing
+the browser loses the request. Private rooms are not retried automatically and
+their codes do not survive a restart.
 
 Already matched rooms continue under the unchanged authoritative rules, including
 subsequent rounds, until they close normally or 25 seconds have elapsed. At the
 deadline the server closes remaining rooms without declaring a winner, then
 closes its connections. Normal disconnect forfeits remain unchanged. Repeated
 signals do not extend the deadline. An external forced kill or shorter container
-grace period can interrupt matches earlier. The current browser does not
-automatically retry a rejected upgrade or transfer a waiting player.
+grace period can interrupt matches earlier. A disconnect after a join was sent
+is ambiguous and is not retried unless the server explicitly notified drain;
+an active match is never retried, and no competitive action is replayed.
 
 O heartbeat usa frames **ping/pong do WebSocket**: o navegador responde automaticamente, mesmo que o JavaScript esteja ocupado. Qualquer mensagem do cliente também conta como atividade. O `ping` de aplicação (`{t:'ping'}`) continua disponível para medir RTT na UI.
 
