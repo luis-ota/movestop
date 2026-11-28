@@ -14,6 +14,7 @@
 import { lstat } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
 import type { Server, ServerWebSocket } from 'bun';
+import { createPaymentService, disabledPayments } from './payments/service';
 
 import { DuelRoom, type ServerPlayer, type SocketData } from './duel-room';
 import {
@@ -58,6 +59,7 @@ function readBooleanEnv(name: string, fallback: boolean): boolean {
 }
 
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
+const payments = await createPaymentService(process.env);
 const PORT = readIntegerEnv('PORT', 8788, 1, 65_535);
 /** Hard cap from the protocol/deploy budget: never more than 200 rooms. */
 const MAX_ROOMS = readIntegerEnv('MAX_ROOMS', 200, 1, 200);
@@ -776,6 +778,9 @@ async function fetchHandler(
 
     if (url.pathname === '/ws') return handleWebSocket(req, server);
     if (url.pathname === '/healthz') return healthResponse(req.method);
+    if (url.pathname.startsWith('/api/payments/')) {
+      return payments ? await payments.handle(req, clientIp(req, server, TRUST_PROXY)) : disabledPayments();
+    }
 
     return await serveStatic(req, url);
   } catch (error) {

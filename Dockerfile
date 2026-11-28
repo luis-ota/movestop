@@ -13,9 +13,9 @@ COPY public ./public
 COPY src ./src
 COPY server ./server
 RUN bun run build
-# Typecheck estrito do servidor antes de empacotar o runtime.
+# Strict server typecheck before packaging the runtime.
 RUN bun run typecheck:server
-# Syntax/import check for the TS server; Bun needs no node_modules at runtime.
+# Bundle the server, Stripe SDK and PostgreSQL client.
 RUN bun build server/index.ts --target=bun --outdir=/tmp/server-check
 
 # --- runtime: Bun executes TypeScript directly, no client node_modules needed -
@@ -31,7 +31,7 @@ RUN addgroup -S -g 10001 app \
 
 COPY --from=build --chown=app:app /app/dist ./dist
 COPY --from=build --chown=app:app /app/package.json ./package.json
-COPY --from=build --chown=app:app /app/server ./server
+COPY --from=build --chown=app:app /tmp/server-check/index.js ./server/index.js
 COPY --from=build --chown=app:app /app/src/shared ./src/shared
 
 USER app
@@ -42,4 +42,4 @@ STOPSIGNAL SIGTERM
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
   CMD wget -q -O /dev/null "http://127.0.0.1:${PORT:-8788}/healthz" || exit 1
 
-CMD ["bun", "server/index.ts"]
+CMD ["bun", "server/index.js"]

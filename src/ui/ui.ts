@@ -23,7 +23,7 @@ import {
 import type { SaveData } from '../game/save';
 import { DIFFICULTIES, DIFFICULTY_ORDER, getDifficulty, isDifficulty, type Difficulty } from '../game/difficulty';
 import type { HudState, LevelInfo } from '../game/game';
-import { formatBRL } from '../game/payments';
+import { formatBRL, recoveryKey, restorePayments, syncPayments, paidWallet, savedRecoveryKey, RecoveryKeyReplacementError } from '../game/payments';
 import * as THREE from 'three';
 import { PlayerAvatar } from '../game/voxel';
 
@@ -63,7 +63,7 @@ export interface UIActions {
   retry: () => void;
   revive: () => void;
   reviveShop: () => void;
-  buyItem: (id: string) => boolean;
+  buyItem: (id: string) => Promise<boolean>;
   equipItem: (id: string) => boolean;
   confirmPack: (id: string) => Promise<{ ok: boolean; pending?: boolean; error?: string }>;
   toggleMute: () => void;
@@ -262,6 +262,8 @@ export class UI {
   private touchMoveId = -1;
   private toasts!: HTMLElement;
   private currentPackId: string | null = null;
+  /** Valid restore key waiting for explicit replacement confirmation; never persisted. */
+  private pendingRestoreKey: string | null = null;
   private afterModalRefresh = false;
   private hudRefs: Record<string, HTMLElement> = {};
   private hudBuilt = false;
@@ -351,7 +353,7 @@ export class UI {
     if (touch) this.bindTouch();
   }
 
-  private handle(action: string, el: HTMLElement): void {
+  private async handle(action: string, el: HTMLElement): Promise<void> {
     const id = el.dataset.id ?? '';
     switch (action) {
       case 'play':
@@ -423,11 +425,14 @@ export class UI {
         }
         break;
       case 'confirm-item': {
-        if (this.actions.buyItem(id)) {
+        if ((el as HTMLButtonElement).disabled) break;
+        (el as HTMLButtonElement).disabled = true;
+        if (await this.actions.buyItem(id)) {
           this.closeModal();
-          this.toast('Item desbloqueado', true);
+          this.toast('Item unlocked', true);
           this.refreshCurrent();
         }
+        (el as HTMLButtonElement).disabled = false;
         break;
       }
       case 'go-packs':
@@ -439,6 +444,54 @@ export class UI {
         break;
       case 'confirm-pack':
         void this.confirmCheckout();
+        break;
+      case 'restore-payments':
+        this.modal.innerHTML = `<div class="modal-panel">
+          <h3>Restore purchases</h3>
+          <p class="m-desc">Paste your private recovery key. Anyone with this key can use your paid wallet. Never share it with support.</p>
+          <label>Recovery key <input id="payment-recovery" type="password" autocomplete="off" maxlength="64" spellcheck="false"></label>
+          <button class="btn wide" data-action="restore-payments-confirm">Restore</button>
+          <button class="btn ghost wide" data-action="close-modal">Cancel</button>
+        </div>`;
+        this.modal.classList.add('active');
+        break;
+      case 'restore-payments-confirm': {
+        const input = this.modal.querySelector<HTMLInputElement>('#payment-recovery');
+        if (!input) break;
+        const candidate = input.value.trim();
+        try {
+          await restorePayments(candidate);
+          this.finishRestore();
+        } catch (error) {
+          if (error instanceof RecoveryKeyReplacementError) {
+            // A different key is saved here: require an explicit backup confirmation first.
+            this.pendingRestoreKey = candidate;
+            this.showReplacementStep();
+          } else {
+            this.toast('Unable to restore purchases. Check the key and retry.', true);
+          }
+        }
+        break;
+      }
+      case 'restore-payments-replace': {
+        const checkbox = this.modal.querySelector<HTMLInputElement>('#payment-replace-backup');
+        const candidate = this.pendingRestoreKey;
+        if (!checkbox?.checked || !candidate) {
+          this.toast('Save your current recovery key and confirm before replacing it.', true);
+          break;
+        }
+        try {
+          await restorePayments(candidate, { replaceExisting: true });
+          this.finishRestore();
+        } catch { this.toast('Unable to restore purchases. Check the key and retry.', true); }
+        break;
+      }
+      case 'refresh-payments':
+        try {
+          await syncPayments();
+          this.refreshCurrent();
+          this.toast('Purchases refreshed.', true);
+        } catch { this.toast('Payment service is unavailable.', true); }
         break;
       case 'method': {
         const buttons = this.modal.querySelectorAll('.method');
@@ -850,7 +903,10 @@ export class UI {
           </div>
         </div>
         <div class="shop-grid">${PACKS.map((p) => this.packCard(p)).join('')}</div>
-        <p class="shop-note"><b>Checkout de demonstração.</b> Nenhum valor é cobrado neste protótipo. Em produção, o botão abre um checkout hospedado (Stripe/Paddle) e a liberação é verificada por webhook — o cliente nunca decide sozinho que pagou.</p>`;
+        <p class="shop-note"><b>Stripe hosted checkout.</b> Paid coins are stored on the server and kept separate from earned coins. An item must be covered by either balance; balances cannot be combined. Revives use earned coins only. Save your recovery key before checkout.</p>
+        <p class="shop-note">Paid balance: ${fmtCoins(paidWallet().balance)}${paidWallet().review ? ' · Account requires support review' : ''}</p>
+        <button class="btn ghost sm" data-action="restore-payments">Restore purchases</button>
+        <button class="btn ghost sm" data-action="refresh-payments">Refresh purchases</button>`;
     } else {
       const items = tab === 'personagens' ? SKINS : tab === 'temas' ? THEMES : tab === 'rastros' ? TRAILS : UPGRADES;
       content = `<div class="shop-grid">${items.map((item) => this.itemCard(item)).join('')}</div>
@@ -1342,29 +1398,42 @@ export class UI {
     this.modal.classList.add('active');
   }
 
-  openCheckout(packId: string): void {
+  async openCheckout(packId: string): Promise<void> {
     const pack = findPack(packId);
     if (!pack) return;
+    let configuration: { enabled?: boolean; live?: boolean } = {};
+    try {
+      const response = await fetch('/api/payments/config', { signal: AbortSignal.timeout(5000) });
+      if (response.ok) configuration = await response.json();
+    } catch { /* Disabled until the server confirms availability. */ }
+    if (!configuration.enabled) {
+      this.toast('Payments are not available yet. No charge has been made.', true);
+      return;
+    }
+    let key: string;
+    try { key = recoveryKey(); }
+    catch {
+      this.toast('Enable browser storage before purchasing so your recovery key can be saved.', true);
+      return;
+    }
     this.currentPackId = packId;
     this.afterModalRefresh = false;
     this.modal.innerHTML = `<div class="modal-panel">
       <div class="modal-head">
-        <span class="modal-kicker">Checkout · loja de moedas</span>
-        <button class="modal-close" data-action="close-modal" aria-label="Fechar">×</button>
+        <span class="modal-kicker">${configuration.live ? 'Live checkout' : 'Test checkout · no real charge'}</span>
+        <button class="modal-close" data-action="close-modal" aria-label="Close">×</button>
       </div>
       <div class="modal-preview">${packPreview(pack)}</div>
       <h3>${pack.name}</h3>
       <div class="coin-big"><span class="coin-glyph"></span><span class="n">${fmtCoins(pack.coins)}</span>${pack.bonus ? `<span class="bonus">${pack.bonus}</span>` : ''}</div>
-      <p class="m-desc">${pack.desc}${pack.includes ? `<br><br><b>Inclui:</b> ${pack.includes.map((i) => findItem(i)?.name ?? i).join(' + ')}` : ''}</p>
+      <p class="m-desc">${pack.coins} paid coins${pack.includes ? `<br><b>Includes:</b> ${pack.includes.map((i) => findItem(i)?.name ?? i).join(' + ')}` : ''}</p>
       <div class="checkout-line"><span class="k">Total</span><span class="v">${formatBRL(pack.priceCents)}</span></div>
-      <div class="method-row">
-        <button class="method active" data-action="method">PIX</button>
-        <button class="method" data-action="method">Cartão</button>
-      </div>
-      <div class="demo-note">AMBIENTE DE DEMONSTRAÇÃO. Nenhum valor será cobrado. Para produção: checkout hospedado + webhook de verificação.</div>
+      <p class="m-desc">Available payment methods are shown by Stripe. Coins are credited only after server confirmation. Save this key to recover your wallet on another device.</p>
+      <label>Private recovery key <input type="text" readonly value="${key}" autocomplete="off" spellcheck="false" style="width:100%"></label>
+      <label><input type="checkbox" id="payment-key-saved"> I saved my recovery key securely.</label>
       <div class="modal-actions">
-        <button class="btn wide" data-action="confirm-pack" data-id="${pack.id}">Pagar ${formatBRL(pack.priceCents)}</button>
-        <button class="btn ghost sm wide" data-action="close-modal">Agora não</button>
+        <button class="btn wide" data-action="confirm-pack" data-id="${pack.id}">Continue to Stripe · ${formatBRL(pack.priceCents)}</button>
+        <button class="btn ghost sm wide" data-action="close-modal">Not now</button>
       </div>
     </div>`;
     this.modal.classList.add('active');
@@ -1372,53 +1441,63 @@ export class UI {
 
   private async confirmCheckout(): Promise<void> {
     if (!this.currentPackId) return;
+    if (!this.modal.querySelector<HTMLInputElement>('#payment-key-saved')?.checked) {
+      this.toast('Save your recovery key before continuing.', true);
+      return;
+    }
     const pack = findPack(this.currentPackId);
     if (!pack) return;
     const payBtn = this.modal.querySelector('[data-action="confirm-pack"]') as HTMLButtonElement | null;
     if (payBtn) {
       payBtn.disabled = true;
-      payBtn.innerHTML = '<span class="spinner"></span> PROCESSANDO…';
+      payBtn.innerHTML = '<span class="spinner"></span> Processing…';
     }
     const result = await this.actions.confirmPack(pack.id);
     if (!result.ok) {
       this.modal.innerHTML = `<div class="modal-panel">
         <div class="modal-head"><span class="modal-kicker">CHECKOUT</span><button class="modal-close" data-action="close-modal">×</button></div>
-        <h3>Algo falhou.</h3>
-        <p class="m-desc">${result.error ?? 'Não foi possível concluir. Tente de novo.'}</p>
-        <button class="btn wide" data-action="buy-pack" data-id="${pack.id}">Tentar de novo</button>
-        <button class="btn ghost sm wide" style="margin-top:8px" data-action="close-modal">Cancelar</button>
+        <h3>Checkout unavailable.</h3>
+        <p class="m-desc">No payment has been confirmed. Please retry later.</p>
+        <button class="btn wide" data-action="buy-pack" data-id="${pack.id}">Retry</button>
+        <button class="btn ghost sm wide" style="margin-top:8px" data-action="close-modal">Cancel</button>
       </div>`;
       return;
     }
     if (result.pending) {
       this.modal.innerHTML = `<div class="modal-panel">
-        <div class="modal-head"><span class="modal-kicker">CHECKOUT EXTERNO</span><button class="modal-close" data-action="close-modal">×</button></div>
-        <h3>Finalize em outra aba.</h3>
-        <p class="m-desc">O checkout foi aberto. Assim que o pagamento for confirmado, as moedas serão creditadas após a verificação do servidor. Neste protótipo, o fluxo externo é apenas ilustrativo.</p>
-        <button class="btn wide" data-action="close-modal">Entendi</button>
+        <div class="modal-head"><span class="modal-kicker">STRIPE CHECKOUT</span><button class="modal-close" data-action="close-modal">×</button></div>
+        <h3>Continue on Stripe.</h3>
+        <p class="m-desc">Paid coins appear after server confirmation. Use Refresh purchases if the payment is still pending after returning.</p>
+        <button class="btn wide" data-action="close-modal">Close</button>
       </div>`;
       return;
     }
-    const save = this.getSave();
-    this.setCoins(save.coins);
-    this.afterModalRefresh = true;
-    this.toast(`Compra aprovada · +${fmtCoins(pack.coins)} moedas`, true);
-    const items = pack.includes?.map((i) => findItem(i)?.name).filter(Boolean).join(' · ');
+  }
+
+  private finishRestore(): void {
+    this.pendingRestoreKey = null;
+    this.closeModal();
+    this.refreshCurrent();
+    this.toast('Paid wallet restored.', true);
+  }
+
+  /** In-modal replacement step: shows the saved key so the player can back it up first. */
+  private showReplacementStep(): void {
+    const current = savedRecoveryKey() ?? '';
     this.modal.innerHTML = `<div class="modal-panel">
-      <div class="checkout-success show">
-        <div class="success-mark">${ICONS.check}</div>
-        <div class="modal-kicker">Pagamento aprovado</div>
-        <h3>Bem-vindo,<br>ronin.</h3>
-        <div class="coin-big"><span class="coin-glyph"></span><span class="n">+${fmtCoins(pack.coins)}</span></div>
-        ${items ? `<p class="m-desc"><b>Incluído:</b> ${items}</p>` : ''}
-        <p class="m-desc">Saldo atual: ${fmtCoins(save.coins)} moedas${pack.bonus ? ` · bônus ${pack.bonus}` : ''}.<br>Obrigado por apoiar o protótipo.</p>
-        <button class="btn wide" data-action="close-modal">Continuar</button>
-      </div>
+      <div class="modal-head"><span class="modal-kicker">Replace recovery key</span><button class="modal-close" data-action="close-modal" aria-label="Close">×</button></div>
+      <h3>Replace the key in this browser?</h3>
+      <p class="m-desc">This browser already has a different recovery key. After replacing it, the key below will no longer open this browser's paid wallet. Save it before continuing.</p>
+      <label>Current recovery key <input type="text" readonly value="${current}" autocomplete="off" spellcheck="false" style="width:100%"></label>
+      <label><input type="checkbox" id="payment-replace-backup"> I saved my current recovery key securely.</label>
+      <button class="btn wide" data-action="restore-payments-replace">Replace and restore</button>
+      <button class="btn ghost sm wide" data-action="close-modal">Cancel</button>
     </div>`;
-    audioFeedback();
+    this.modal.classList.add('active');
   }
 
   closeModal(): void {
+    this.pendingRestoreKey = null;
     this.modal.classList.remove('active');
     this.modal.innerHTML = '';
     if (this.afterModalRefresh) {
@@ -1498,10 +1577,4 @@ export class UI {
 
 function toSentenceAct(name: string): string {
   return name.replace(/^ATO\s+([IVX]+)$/i, 'Ato $1');
-}
-
-let audioCtxFeedback = false;
-function audioFeedback(): void {
-  if (audioCtxFeedback) return;
-  audioCtxFeedback = true;
 }

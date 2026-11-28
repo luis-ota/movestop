@@ -6,7 +6,7 @@ import { findItem, findPack, findSkin, findTheme, findTrail, REVIVE_COST, REVIVE
 import { LEVELS } from './game/levels';
 import { isDifficulty, type Difficulty } from './game/difficulty';
 import { audio } from './game/audio';
-import { purchasePack } from './game/payments';
+import { purchasePack, paidWallet, observePayments, buyPaidItem } from './game/payments';
 import { DuelClient, type DuelEndInfo } from './multiplayer/duel-client';
 import { DuelInput } from './multiplayer/duel-input';
 import { OnlineUI } from './ui/online';
@@ -43,7 +43,7 @@ function buildLoadout(): Loadout {
     skin: findSkin(save.skin),
     theme: findTheme(save.theme),
     trail: findTrail(save.trail),
-    upgrades: save.owned.filter((id) => id.startsWith('up-')),
+    upgrades: [...save.owned, ...paidWallet().items].filter((id) => id.startsWith('up-')),
     difficulty: save.difficulty,
   };
 }
@@ -244,7 +244,15 @@ const actions: UIActions = {
   fullscreen: () => toggleFullscreen(),
 };
 
-ui = new UI(uiRoot, () => save, actions);
+ui = new UI(uiRoot, () => ({ ...save, coins: save.coins + paidWallet().balance, owned: [...new Set([...save.owned, ...paidWallet().items])] }), actions);
+observePayments(() => {
+  const owned = new Set([...save.owned, ...paidWallet().items]);
+  if (!owned.has(save.skin)) save.skin = 'skin-ronin';
+  if (!owned.has(save.theme)) save.theme = 'theme-washi';
+  if (!owned.has(save.trail)) save.trail = 'trail-tinta';
+  ui.setCoins(save.coins + paidWallet().balance);
+  applyLoadout();
+});
 onlineUI = new OnlineUI(onlineRoot, {
   quickMatch: () => queueOnline(),
   createRoom: () => queueOnline(null, true),
@@ -489,7 +497,7 @@ function startNextLevel(): void {
 
 function equipItem(id: string, doPersist = true): boolean {
   const item = findItem(id);
-  if (!item || !save.owned.includes(id)) return false;
+  if (!item || ![...save.owned, ...paidWallet().items].includes(id)) return false;
   if (item.type === 'skin') save.skin = id;
   else if (item.type === 'theme') save.theme = id;
   else if (item.type === 'trail') save.trail = id;
@@ -499,25 +507,35 @@ function equipItem(id: string, doPersist = true): boolean {
   return true;
 }
 
-function buyItem(id: string): boolean {
+async function buyItem(id: string): Promise<boolean> {
   const item = findItem(id);
   if (!item) return false;
-  if (save.owned.includes(id)) return equipItem(id);
+  if ([...save.owned, ...paidWallet().items].includes(id)) return equipItem(id);
   if (item.price <= 0) {
     ui.showShop('moedas');
-    ui.toast('Exclusivo do Founder Pack', true);
+    ui.toast('Exclusive to the Founder Pack', true);
     return false;
   }
   if (save.coins < item.price) {
-    const missing = item.price - save.coins;
+    if (paidWallet().balance >= item.price && !paidWallet().review) {
+      try {
+        await buyPaidItem(id);
+        if (item.type !== 'upgrade') equipItem(id);
+        applyLoadout();
+        return true;
+      } catch {
+        ui.toast('Purchase could not be confirmed. Refresh purchases and retry.', true);
+        return false;
+      }
+    }
     ui.showShop('moedas');
-    ui.toast(`Faltam ${missing.toLocaleString('pt-BR')} moedas`, true);
+    ui.toast('Use either earned or paid coins to cover the full item price; balances cannot be combined.', true);
     return false;
   }
   save.coins -= item.price;
   save.owned.push(id);
   persist(save);
-  ui.setCoins(save.coins);
+  ui.setCoins(save.coins + paidWallet().balance);
   if (item.type === 'skin' || item.type === 'theme' || item.type === 'trail') {
     equipItem(id, false);
   } else {
@@ -529,26 +547,12 @@ function buyItem(id: string): boolean {
 
 async function confirmPack(id: string): Promise<{ ok: boolean; pending?: boolean; error?: string }> {
   const pack = findPack(id);
-  if (!pack) return { ok: false, error: 'Pacote não encontrado.' };
+  if (!pack) return { ok: false, error: 'Pack not found.' };
   try {
     const result = await purchasePack(pack);
-    if (!result.ok) return { ok: false, error: 'Pagamento não concluído.' };
-    if (result.pendingVerification) return { ok: true, pending: true };
-    if (!save.purchases.includes(result.reference)) {
-      save.purchases.push(result.reference);
-      save.coins += pack.coins;
-      if (pack.includes) {
-        for (const itemId of pack.includes) {
-          if (!save.owned.includes(itemId)) save.owned.push(itemId);
-        }
-      }
-      persist(save);
-      ui.setCoins(save.coins);
-      applyLoadout();
-    }
-    return { ok: true };
+    return { ok: result.ok, pending: true };
   } catch {
-    return { ok: false, error: 'Falha de rede ao processar o pagamento.' };
+    return { ok: false, error: 'Checkout is unavailable. Refresh purchases before retrying.' };
   }
 }
 
@@ -563,7 +567,7 @@ function doRevive(): void {
   save.coins -= cost;
   save.purchases.push(`revive:${Date.now()}`);
   persist(save);
-  ui.setCoins(save.coins);
+  ui.setCoins(save.coins + paidWallet().balance);
   reviveCount++;
   lastDeath = null;
   ui.showHUD();
@@ -587,7 +591,7 @@ function handleWin(result: GameResult): void {
   save.plays += 1;
   save.kills += result.kills;
   persist(save);
-  ui.setCoins(save.coins);
+  ui.setCoins(save.coins + paidWallet().balance);
   reviveCount = 0;
   const nextIndex = result.level < LEVELS.length ? result.level : null;
   const newlyUnlocked = save.unlocked > unlockedBefore ? LEVELS[save.unlocked - 1] : null;

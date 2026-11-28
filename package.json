@@ -15,10 +15,14 @@
     "typecheck:server": "tsc -p tsconfig.server.json --noEmit"
   },
   "dependencies": {
+    "pg": "^8.23.1",
+    "stripe": "^23.2.0",
     "three": "^0.187.0"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1",
     "@types/bun": "^1.4.5",
+    "@types/pg": "^8.23.1",
     "@types/three": "^0.187.0",
     "playwright": "^1.65.1",
     "typescript": "^7.0.2",
