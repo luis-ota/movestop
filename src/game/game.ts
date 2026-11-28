@@ -518,6 +518,7 @@ export class Game {
   private touchAim = { x: 0, z: -1, active: false };
   private touchFire = false;
   private pointer = new THREE.Vector2(0, 0);
+  private pointerAimActive = false;
   private raycaster = new THREE.Raycaster();
   private aimPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.55);
   private aimPoint = new THREE.Vector3();
@@ -666,6 +667,8 @@ export class Game {
         p.angle = Math.atan2(this.touchAim.x, this.touchAim.z);
         if (fire) this.tryShoot();
       }
+    } else {
+      this.touchAim.active = false;
     }
     this.touchFire = fire;
   }
@@ -673,6 +676,33 @@ export class Game {
   setTouchFire(on: boolean): void {
     this.touchFire = on;
     if (!on) this.touchAim.active = false;
+  }
+
+  inputShoot(): void {
+    this.tryShoot();
+  }
+
+  private updateHeldFire(): void {
+    if (this.touchFire) this.tryShoot();
+  }
+
+  setPointerAimActive(active: boolean): void {
+    this.pointerAimActive = active;
+  }
+
+  setPointerPosition(clientX: number, clientY: number): void {
+    const r = this.canvas.getBoundingClientRect();
+    this.pointer.x = ((clientX - r.left) / r.width) * 2 - 1;
+    this.pointer.y = -((clientY - r.top) / r.height) * 2 + 1;
+    if (this.pointerAimActive && this.player) this.updatePointerAim(this.player);
+  }
+
+  private updatePointerAim(p: PlayerState): void {
+    this.raycaster.setFromCamera(this.pointer, this.camera);
+    if (this.raycaster.ray.intersectPlane(this.aimPlane, this.aimPoint)) {
+      p.aimX = clamp(this.aimPoint.x, -this.halfW - 6, this.halfW + 6);
+      p.aimZ = clamp(this.aimPoint.z, -this.halfH - 6, this.halfH + 6);
+    }
   }
 
   inputSlash(): void {
@@ -1451,9 +1481,7 @@ export class Game {
     window.addEventListener('pointermove', (e) => {
       // a finger on the joystick/buttons is not the cursor; it used to spin the character toward the thumb
       if (e.pointerType === 'touch') return;
-      const r = this.canvas.getBoundingClientRect();
-      this.pointer.x = ((e.clientX - r.left) / r.width) * 2 - 1;
-      this.pointer.y = -((e.clientY - r.top) / r.height) * 2 + 1;
+      this.setPointerPosition(e.clientX, e.clientY);
       // No CSS custom properties here: writing them on #ui made every mouse move
       // restyle the whole HUD (~2 ms each). The crosshair positions itself in ui.ts.
     });
@@ -1490,6 +1518,7 @@ export class Game {
     this.touchMove.z = 0;
     this.touchFire = false;
     this.touchAim.active = false;
+    this.pointerAimActive = false;
   }
 
   /** While frozen, shooting and parrying remain available; movement actions do not. */
@@ -2241,7 +2270,7 @@ export class Game {
       p.aimZ = p.z + this.touchAim.z * 7;
       const touchAngle = Math.atan2(this.touchAim.x, this.touchAim.z);
       p.angle = angleLerp(p.angle, touchAngle, Math.min(1, dt * 30));
-    } else if (document.body.classList.contains('touch')) {
+    } else if (document.body.classList.contains('touch') && !this.pointerAimActive) {
       // no aim pad used yet: face where you run (there is no cursor on touch screens)
       if (p.moving) {
         p.aimX = p.x + move.x * 7;
@@ -2250,11 +2279,7 @@ export class Game {
       const aimAngle = Math.atan2(p.aimX - p.x, p.aimZ - p.z);
       p.angle = angleLerp(p.angle, aimAngle, Math.min(1, dt * 22));
     } else {
-      this.raycaster.setFromCamera(this.pointer, this.camera);
-      if (this.raycaster.ray.intersectPlane(this.aimPlane, this.aimPoint)) {
-        p.aimX = clamp(this.aimPoint.x, -this.halfW - 6, this.halfW + 6);
-        p.aimZ = clamp(this.aimPoint.z, -this.halfH - 6, this.halfH + 6);
-      }
+      this.updatePointerAim(p);
       const aimAngle = Math.atan2(p.aimX - p.x, p.aimZ - p.z);
       p.angle = angleLerp(p.angle, aimAngle, Math.min(1, dt * 22));
     }
@@ -2279,7 +2304,7 @@ export class Game {
     p.specialCd = Math.max(0, p.specialCd - dt);
     p.invuln = Math.max(0, p.invuln - dt);
     this.slowmo = Math.max(0, this.slowmo - dt);
-    if (this.touchFire) this.tryShoot();
+    this.updateHeldFire();
 
     // movement
     const speed = 4.75;
