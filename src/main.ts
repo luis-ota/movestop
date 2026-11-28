@@ -10,7 +10,7 @@ import { purchasePack, paidWallet, observePayments, buyPaidItem } from './game/p
 import { DuelClient, type DuelEndInfo } from './multiplayer/duel-client';
 import { DuelInput } from './multiplayer/duel-input';
 import { ControllerInput } from './game/controller-input';
-import { InputSources, type InputVector } from './game/input-sources';
+import { CampaignInput } from './game/campaign-input';
 import { OnlineUI } from './ui/online';
 import type { DuelSnapshot } from './shared/duel';
 
@@ -137,22 +137,14 @@ game = new Game(
   buildLoadout(),
 );
 
-let campaignAim: InputVector | null = null;
-let campaignFire = false;
-const campaignInputs = new InputSources({
-  move: ({ x, z }) => game.setTouchMove(x, z),
-  aim: (value) => {
-    campaignAim = value;
-    game.setTouchAim(value?.x ?? 0, value?.z ?? 0);
-    game.setTouchFire(campaignFire);
-    if (!campaignFire && value) game.setTouchAim(value.x, value.z);
-  },
-  fire: (on) => {
-    campaignFire = on;
-    game.setTouchFire(on);
-    if (!on && campaignAim) game.setTouchAim(campaignAim.x, campaignAim.z);
-  },
-});
+const campaignInputs = new CampaignInput(game);
+function campaignPointer(e: PointerEvent): void {
+  if (e.pointerType === 'touch' || duelActive || game.getState() !== 'playing') return;
+  if (e.type === 'pointerdown' && e.target !== canvas) return;
+  campaignInputs.pointerActivity(e.clientX, e.clientY);
+}
+window.addEventListener('pointermove', campaignPointer, true);
+window.addEventListener('pointerdown', campaignPointer, true);
 
 const actions: UIActions = {
   play: () => startNextLevel(),
@@ -243,10 +235,8 @@ const actions: UIActions = {
   touchFire: (on) => {
     if (duelActive && duelInput) {
       duelInput.setFiring(on);
-      if (!on) duelInput.setAim(0, 0);
     } else {
       campaignInputs.setFire('touch', on);
-      if (!on) campaignInputs.setAim('touch', 0, 0);
     }
   },
   touchSlash: () => {
@@ -321,12 +311,15 @@ window.addEventListener('blur', () => {
   controllerFocused = false;
   suspendController();
   campaignInputs.clear('touch');
+  campaignInputs.clear('mouse');
 });
 window.addEventListener('focus', () => { controllerFocused = true; });
+window.addEventListener('gamepaddisconnected', suspendController);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     suspendController();
     campaignInputs.clear('touch');
+    campaignInputs.clear('mouse');
     duelInput?.releaseInputs();
   }
 });
@@ -337,7 +330,10 @@ function pollController(): void {
     : null;
   if (target !== controllerTarget) {
     controller.suspend();
-    if (controllerTarget === 'campaign') campaignInputs.clear('touch');
+    if (controllerTarget === 'campaign') {
+      campaignInputs.clear('touch');
+      campaignInputs.clear('mouse');
+    }
     controllerTarget = target;
   }
   if (target) {

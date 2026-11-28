@@ -79,7 +79,7 @@ export class ControllerInput {
     if (next.move.x !== (previous?.move.x ?? 0) || next.move.z !== (previous?.move.z ?? 0)) this.sink.move(next.move.x, next.move.z);
     if (next.aim.x !== (previous?.aim.x ?? 0) || next.aim.z !== (previous?.aim.z ?? 0)) this.sink.aim(next.aim.x, next.aim.z);
     if (next.fire !== (previous?.fire ?? false)) this.sink.fire(next.fire);
-    if (!this.rearm) {
+    if (!this.rearm && previous?.index === next.index && next.index !== null) {
       for (const kind of ['slash', 'parry', 'dash', 'special'] as const) if (next[kind]) this.sink.action(kind);
     }
     this.previous = next;

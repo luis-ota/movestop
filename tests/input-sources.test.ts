@@ -1,6 +1,10 @@
 import { expect, test } from 'bun:test';
 import { ControllerInput, type ControllerPad } from '../src/game/controller-input';
 import { InputSources, type InputVector } from '../src/game/input-sources';
+import { CampaignInput } from '../src/game/campaign-input';
+import { DuelInput } from '../src/multiplayer/duel-input';
+import { Game } from '../src/game/game';
+import type { DuelClient } from '../src/multiplayer/duel-client';
 
 function pad(axes = [0, 0, 0, 0], buttons: number[] = []): ControllerPad {
   return { index: 0, connected: true, mapping: 'standard', axes, buttons: Array.from({ length: 16 }, (_, i) => ({ pressed: buttons.includes(i), value: buttons.includes(i) ? 1 : 0 })) };
@@ -72,4 +76,99 @@ test('suspend clears immediately and held actions need release after rearm', () 
   controller.update([pad()]);
   controller.update([pad([], [0, 2, 3, 4])]);
   expect(output.actions).toHaveLength(8);
+});
+
+test('campaign adapter gives pointer ownership and falls back to held analog aim', () => {
+  const state = { aim: null as InputVector | null, pointer: false, x: 0, y: 0, fire: false };
+  const campaign = new CampaignInput({
+    setTouchMove: () => {},
+    setTouchAim: (x, z) => { state.aim = x || z ? { x, z } : null; state.fire = false; },
+    setTouchFire: (on) => { state.fire = on; if (!on) state.aim = null; },
+    setPointerAimActive: (on) => { state.pointer = on; },
+    setPointerPosition: (x, y) => { state.x = x; state.y = y; },
+  });
+  campaign.setAim('controller', 1, 0);
+  campaign.pointerActivity(240, 120);
+  expect(state.pointer).toBe(true);
+  expect(state.aim).toBeNull();
+  expect([state.x, state.y]).toEqual([240, 120]);
+  campaign.setAim('touch', 0, 1);
+  expect(state.pointer).toBe(false);
+  expect(state.aim).toEqual({ x: 0, z: 1 });
+  campaign.setFire('touch', true);
+  campaign.setFire('touch', false);
+  expect(state.aim).toEqual({ x: 0, z: 1 });
+  campaign.clear('touch');
+  expect(state.pointer).toBe(true);
+  campaign.clear('mouse');
+  expect(state.aim).toEqual({ x: 1, z: 0 });
+});
+
+test('actual duel adapter retains keyboard and mouse intent across controller changes', () => {
+  const output = { x: 0, z: 0, fire: false, aimX: 0, aimZ: 0, shots: 0 };
+  const client = {
+    setMove: (x: number, z: number) => { output.x = x; output.z = z; },
+    setAim: (x: number, z: number) => { output.aimX = x; output.aimZ = z; },
+    setFiring: (on: boolean) => { output.fire = on; },
+    action: (kind: string) => { if (kind === 'shoot') output.shots++; },
+  };
+  const game = { setDuelMove: () => {}, setDuelAim: () => {}, setDuelFiring: () => {}, duelLocalAction: () => {} };
+  const duel = new DuelInput(client as unknown as DuelClient, game as unknown as Game);
+  duel.setMove(0, -1, 'keyboard');
+  duel.setFiring(true, 'mouse');
+  duel.setAim(0, 1, 'touch');
+  duel.setFiring(true, 'touch');
+  duel.setMove(1, 0, 'controller');
+  duel.setFiring(true, 'controller');
+  duel.clearSource('controller');
+  duel.setFiring(false, 'touch');
+  expect([output.x, output.z, output.fire, output.aimX, output.aimZ, output.shots]).toEqual([0, -1, true, 0, 1, 1]);
+});
+
+test('campaign adapter drives real Game aim methods without converting pointer coordinates to a stick', () => {
+  const game = Object.create(Game.prototype) as Game;
+  const internals = game as unknown as Record<string, any>;
+  Object.assign(internals, {
+    touchMove: { x: 0, z: 0 }, touchAim: { x: 0, z: -1, active: false }, touchFire: false,
+    pointer: { x: 0, y: 0 }, pointerAimActive: false,
+    canvas: { getBoundingClientRect: () => ({ left: 0, top: 0, width: 400, height: 200 }) },
+    player: { x: 0, z: 0, aimX: 0, aimZ: 0, angle: 0 },
+    camera: {}, aimPlane: {}, aimPoint: { x: 0, z: 0 }, halfW: 50, halfH: 50,
+    raycaster: { setFromCamera: () => {}, ray: { intersectPlane: (_plane: unknown, point: { x: number; z: number }) => { point.x = 12; point.z = 8; return point; } } },
+  });
+  const campaign = new CampaignInput(game);
+  campaign.setAim('controller', 1, 0);
+  expect(internals.touchAim.active).toBe(true);
+  campaign.pointerActivity(300, 50);
+  expect(internals.touchAim.active).toBe(false);
+  expect(internals.pointerAimActive).toBe(true);
+  expect([internals.pointer.x, internals.pointer.y]).toEqual([0.5, 0.5]);
+  expect([internals.player.aimX, internals.player.aimZ]).toEqual([12, 8]);
+  campaign.setAim('touch', 0, 1);
+  campaign.setFire('touch', true);
+  campaign.setFire('touch', false);
+  expect(internals.touchAim.active).toBe(true);
+  expect([internals.touchAim.x, internals.touchAim.z]).toEqual([0, 1]);
+  campaign.clear('touch');
+  expect(internals.pointerAimActive).toBe(true);
+  expect([internals.player.aimX, internals.player.aimZ]).toEqual([12, 8]);
+});
+
+test('controller replacement and reconnect suppress held actions until released', () => {
+  const { controller, output } = setup();
+  const other = { ...pad([], [0, 3]), index: 1 };
+  controller.update([other]);
+  expect(output.actions).toEqual([]);
+  controller.update([{ ...pad(), index: 1 }]);
+  controller.update([other]);
+  expect(output.actions).toEqual(['dash', 'special']);
+  controller.update([]);
+  controller.update([other]);
+  expect(output.actions).toHaveLength(2);
+  controller.update([{ ...pad(), index: 1 }]);
+  controller.update([other]);
+  expect(output.actions).toHaveLength(4);
+  controller.suspend();
+  controller.update([other]);
+  expect(output.actions).toHaveLength(4);
 });

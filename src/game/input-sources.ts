@@ -2,7 +2,7 @@ export type InputSource = 'keyboard' | 'mouse' | 'touch' | 'controller';
 export type InputVector = { x: number; z: number };
 export interface IntentSink {
   move(value: InputVector): void;
-  aim(value: InputVector | null): void;
+  aim(value: InputVector | null, source: InputSource | null): void;
   fire(value: boolean): void;
 }
 
@@ -15,6 +15,7 @@ export class InputSources {
   private firing = new Set<InputSource>();
   private move: InputVector = { x: 0, z: 0 };
   private aim: InputVector | null = null;
+  private aimSource: InputSource | null = null;
   private fire = false;
 
   constructor(private readonly sink: IntentSink) {}
@@ -29,16 +30,17 @@ export class InputSources {
     }
   }
 
-  setAim(source: InputSource, x: number, z: number): void {
+  setAim(source: InputSource, x: number, z: number, takeOwnership = false): void {
     const old = this.aims.get(source);
-    if (old?.x === x && old.z === z) return;
+    if (!takeOwnership && old?.x === x && old.z === z) return;
     this.aims.delete(source);
     if (x || z) this.aims.set(source, { x, z });
-    const values = Array.from(this.aims.values());
-    const value = values[values.length - 1] ?? null;
-    if (value?.x !== this.aim?.x || value?.z !== this.aim?.z) {
+    const entries = Array.from(this.aims.entries());
+    const [owner, value] = entries[entries.length - 1] ?? [null, null];
+    if (owner !== this.aimSource || value?.x !== this.aim?.x || value?.z !== this.aim?.z) {
       this.aim = value;
-      this.sink.aim(value);
+      this.aimSource = owner;
+      this.sink.aim(value, owner);
     }
   }
 
