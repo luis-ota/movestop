@@ -26,6 +26,8 @@ import type { HudState, LevelInfo } from '../game/game';
 import { formatBRL, recoveryKey, restorePayments, syncPayments, paidWallet, savedRecoveryKey, RecoveryKeyReplacementError } from '../game/payments';
 import * as THREE from 'three';
 import { PlayerAvatar } from '../game/voxel';
+import { bindTouchLifecycle, duelTouchHud, emptyTouchHud, renderTouchHud, TouchFireSources, loadDragToFire, saveDragToFire } from './mobile-controls';
+import type { DuelSnapshot } from '../shared/duel';
 
 export type ShopTab = 'personagens' | 'temas' | 'rastros' | 'melhorias' | 'moedas';
 
@@ -260,6 +262,9 @@ export class UI {
   private touchIai!: HTMLElement;
   private touchAimId = -1;
   private touchMoveId = -1;
+  private touchFireId = -1;
+  private dragToFire = false;
+  private touchFireSources: TouchFireSources;
   private toasts!: HTMLElement;
   private currentPackId: string | null = null;
   /** Valid restore key waiting for explicit replacement confirmation; never persisted. */
@@ -275,6 +280,8 @@ export class UI {
     this.root = root;
     this.getSave = getSave;
     this.actions = actions;
+    this.touchFireSources = new TouchFireSources((on) => this.actions.touchFire(on));
+    try { this.dragToFire = loadDragToFire(window.localStorage); } catch { /* Use the default. */ }
     this.root.innerHTML = `
       <div class="screen menu-screen" data-screen="menu"></div>
       <div class="screen" data-screen="levels"></div>
@@ -298,13 +305,15 @@ export class UI {
         </div>
         <div class="touch-aim" id="touch-aim">
           <div class="aim-stick"><i class="aim-knob"></i></div>
-          <span class="aim-hint">Arraste para mirar e atirar</span>
+          <span class="aim-hint">Drag to aim</span>
         </div>
         <div class="touch-actions">
-          <button class="touch-btn t-dash" data-touch="dash" aria-label="Dash">Dash</button>
+          <button class="touch-fire-mode" type="button" aria-pressed="${this.dragToFire}">Drag fire: ${this.dragToFire ? 'on' : 'off'}</button>
+          <button class="touch-btn t-fire cooldown-unknown" data-touch="fire" aria-label="Fire, Unavailable"><span>Fire</span><span class="touch-ammo">0 ammo</span><span class="touch-cooldown">Unavailable</span></button>
+          <button class="touch-btn t-dash" data-touch="dash" aria-label="Dash"><span>Dash</span><span class="touch-cooldown"></span></button>
           <button class="touch-btn t-iai" data-touch="special" aria-label="Iai">Iai</button>
-          <button class="touch-btn t-slash" data-touch="slash" aria-label="Cortar">Cortar</button>
-          <button class="touch-btn t-parry" data-touch="parry" aria-label="Aparar">Aparo</button>
+          <button class="touch-btn t-slash cooldown-unknown" data-touch="slash" aria-label="Slash, Unavailable"><span>Slash</span><span class="touch-cooldown">Unavailable</span></button>
+          <button class="touch-btn t-parry" data-touch="parry" aria-label="Parry"><span>Parry</span><span class="touch-cooldown"></span></button>
           <button class="touch-btn t-fullscreen" data-touch="fullscreen" aria-label="Tela cheia">${ICONS.fullscreen}</button>
         </div>
       </div>
@@ -350,7 +359,10 @@ export class UI {
     const coarse = window.matchMedia('(pointer: coarse)').matches;
     const touch = coarse || (window.innerWidth < 900 && navigator.maxTouchPoints > 0);
     document.body.classList.toggle('touch', touch);
-    if (touch) this.bindTouch();
+    if (touch) {
+      this.bindTouch();
+      bindTouchLifecycle(window, document, () => this.resetTouch());
+    }
   }
 
   private async handle(action: string, el: HTMLElement): Promise<void> {
@@ -521,16 +533,36 @@ export class UI {
     }
   }
 
-  private resetTouch(): void {
+  resetTouch(): void {
     this.actions.touchMove(0, 0);
+    this.touchFireSources.reset();
     this.actions.touchFire(false);
+    this.actions.touchAim(0, 0, false);
     this.touchMoveId = -1;
     this.touchAimId = -1;
+    this.touchFireId = -1;
     this.root.querySelectorAll('.touch-stick, .touch-aim').forEach((el) => el.classList.remove('active', 'aiming'));
     this.root.querySelectorAll('.touch-btn').forEach((el) => el.classList.remove('pressed'));
+    const knob = this.root.querySelector<HTMLElement>('.stick-knob');
+    if (knob) knob.style.transform = 'translate(0px, 0px)';
   }
 
   private bindTouch(): void {
+    const mode = this.root.querySelector<HTMLButtonElement>('.touch-fire-mode')!;
+    const hint = this.root.querySelector<HTMLElement>('.aim-hint')!;
+    const syncMode = () => {
+      mode.setAttribute('aria-pressed', String(this.dragToFire));
+      mode.textContent = `Drag fire: ${this.dragToFire ? 'on' : 'off'}`;
+      hint.textContent = this.dragToFire ? 'Drag to aim and fire' : 'Drag to aim';
+    };
+    syncMode();
+    mode.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.dragToFire = !this.dragToFire;
+      try { saveDragToFire(window.localStorage, this.dragToFire); } catch { /* Keep the session preference. */ }
+      this.touchFireSources.set('aim', this.dragToFire && this.touchAimId !== -1);
+      syncMode();
+    });
     const stick = this.root.querySelector('#touch-stick') as HTMLElement;
     const knob = this.root.querySelector('.stick-knob') as HTMLElement;
     if (stick && knob) {
@@ -609,8 +641,8 @@ export class UI {
           dx /= len;
           dy /= len;
         }
-        this.actions.touchAim(dx, dy, true);
-        this.actions.touchFire(true);
+        this.actions.touchAim(dx, dy, false);
+        this.touchFireSources.set('aim', this.dragToFire);
       });
       aim.addEventListener('pointermove', (e) => {
         if (e.pointerId !== this.touchAimId) return;
@@ -619,17 +651,19 @@ export class UI {
         moveRing(dx, dy);
         if (Math.hypot(dx, dy) > 7) {
           const len = Math.hypot(dx, dy);
-          this.actions.touchAim(dx / len, dy / len, true);
+          this.actions.touchAim(dx / len, dy / len, false);
         }
       });
       const end = (e: PointerEvent) => {
         if (e.pointerId !== this.touchAimId) return;
         this.touchAimId = -1;
         aim.classList.remove('aiming');
-        this.actions.touchFire(false);
+        this.touchFireSources.set('aim', false);
+        this.actions.touchAim(0, 0, false);
       };
       aim.addEventListener('pointerup', end);
       aim.addEventListener('pointercancel', end);
+      aim.addEventListener('lostpointercapture', end);
     }
 
     this.root.querySelectorAll<HTMLElement>('.touch-btn').forEach((btn) => {
@@ -640,10 +674,13 @@ export class UI {
         else if (action === 'dash') this.actions.touchDash();
         else if (action === 'special') this.actions.touchSpecial();
         else if (action === 'fullscreen') this.actions.fullscreen();
+        else if (action === 'fire') this.touchFireSources.set('button', true);
       };
       btn.addEventListener('pointerdown', (e) => {
+        if (action === 'fire' && this.touchFireId !== -1) return;
         e.preventDefault();
         e.stopPropagation();
+        if (action === 'fire') this.touchFireId = e.pointerId;
         btn.classList.add('pressed');
         btn.setPointerCapture(e.pointerId);
         try {
@@ -653,10 +690,17 @@ export class UI {
         }
         fire();
       });
-      const release = () => btn.classList.remove('pressed');
+      const release = (e: PointerEvent) => {
+        if (action === 'fire') {
+          if (e.pointerId !== this.touchFireId) return;
+          this.touchFireId = -1;
+          this.touchFireSources.set('button', false);
+        }
+        btn.classList.remove('pressed');
+      };
       btn.addEventListener('pointerup', release);
       btn.addEventListener('pointercancel', release);
-      btn.addEventListener('pointerleave', release);
+      btn.addEventListener('lostpointercapture', release);
     });
   }
 
@@ -1136,7 +1180,16 @@ export class UI {
   showHUD(): void {
     if (!this.hudBuilt) this.buildHud();
     this.activate('hud');
+    this.clearTouchHud();
     this.lastHudKey = '';
+  }
+
+  clearTouchHud(): void {
+    renderTouchHud(this.root, emptyTouchHud());
+  }
+
+  updateDuelTouchHud(snapshot: DuelSnapshot, localId: string): void {
+    renderTouchHud(this.root, duelTouchHud(snapshot, localId));
   }
 
   updateHud(hud: HudState): void {
@@ -1174,6 +1227,7 @@ export class UI {
     this.hudRefs.time.textContent = fmtTime(hud.time);
     this.hudRefs.dash.style.width = `${Math.round(Math.max(0, Math.min(1, hud.dash)) * 100)}%`;
     this.hudRefs.parry.style.width = `${Math.round(Math.max(0, Math.min(1, hud.parry)) * 100)}%`;
+    renderTouchHud(this.root, hud);
     const focus = Math.max(0, Math.min(100, hud.focus));
     this.hudRefs.focus.style.width = `${Math.round(focus)}%`;
     this.hudRefs.focusBox.classList.toggle('ready', focus >= 100);

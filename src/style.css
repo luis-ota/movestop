@@ -3630,6 +3630,7 @@ body.touch .brief-touch {
 .shop-name-row .s-name { margin: 0; }
 
 .touch-btn { -webkit-tap-highlight-color: transparent; }
+
 .aim-hint { opacity: 0.72; font-size: 8.5px; }
 
 .beta {
@@ -3685,3 +3686,59 @@ body.touch .brief-touch {
 /* desktop reticle while the online duel is active */
 body.duel .crosshair { display: block; }
 body.touch .crosshair { display: none !important; }
+
+/* The fire control sits to the left of the existing right-thumb cluster. */
+.touch-actions .t-fire {
+  right: 140px;
+  bottom: 0;
+  width: 58px;
+  height: 58px;
+  align-content: center;
+  gap: 2px;
+  border-color: rgba(232, 201, 132, 0.85);
+  background: rgba(77, 57, 29, 0.86);
+  color: #fff7e6;
+}
+.touch-actions .touch-ammo {
+  font-size: 9px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.touch-actions .t-dash.cooling,
+.touch-actions .t-parry.cooling {
+  background: conic-gradient(rgba(232, 201, 132, 0.65) var(--touch-ready), rgba(13, 20, 18, 0.8) 0);
+  color: #fff;
+}
+.touch-actions .t-fire.cooling,
+.touch-actions .t-slash.cooling,
+.touch-actions .cooldown-unknown {
+  background: rgba(13, 20, 18, 0.9);
+  border-color: rgba(243, 239, 228, 0.5);
+}
+.touch-actions .t-slash,
+.touch-actions .t-dash,
+.touch-actions .t-parry { align-content: center; gap: 2px; }
+.touch-actions .touch-cooldown { max-width: 54px; font-size: 8px; font-weight: 600; line-height: 1; }
+.touch-actions .t-fire:focus-visible {
+  outline: 2px solid #fff7e6;
+  outline-offset: 3px;
+}
+.touch-actions .touch-fire-mode {
+  position: absolute;
+  right: 140px;
+  bottom: 72px;
+  min-height: 44px;
+  padding: 0 9px;
+  border: 1px solid rgba(243, 239, 228, 0.5);
+  border-radius: 8px;
+  background: rgba(13, 20, 18, 0.9);
+  color: #fff7e6;
+  font: 600 10px var(--sans);
+  white-space: nowrap;
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+.touch-actions .touch-fire-mode:focus-visible {
+  outline: 2px solid #fff7e6;
+  outline-offset: 3px;
+}
