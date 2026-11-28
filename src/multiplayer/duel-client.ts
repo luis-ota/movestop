@@ -574,6 +574,7 @@ export class DuelClient {
 
   private openSocket(): void {
     if (typeof WebSocket === 'undefined') {
+      this.clearRetry();
       this.setStatus('error', 'WebSocket indisponível');
       this.reportLocalError('no_websocket', 'WebSocket não está disponível neste ambiente.');
       return;
@@ -586,6 +587,7 @@ export class DuelClient {
     try {
       ws = new WebSocket(this.url);
     } catch (error) {
+      this.clearRetry();
       const message = error instanceof Error && error.message ? error.message : 'URL de WebSocket inválida.';
       this.setStatus('error', message);
       this.reportLocalError('invalid_url', message);
@@ -884,7 +886,6 @@ export class DuelClient {
         this.joined = true;
         this.joinSent = true;
         this.requestPending = false;
-        this.clearRetry();
         this.startNetworkLoops();
         safeCall(this.callbacks.onWelcome, welcome);
         return;
@@ -932,6 +933,7 @@ export class DuelClient {
       case 'end': {
         const end = parseEnd(parsed);
         if (!end) return;
+        this.clearRetry();
         this.firing = false;
         this.stopFiringLoop();
         this.stopActionFlush();

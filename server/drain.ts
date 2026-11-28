@@ -54,3 +54,34 @@ export const DRAIN_MESSAGE = {
 export function drainHealth(clientAvailable: boolean, draining: boolean): boolean {
   return clientAvailable && !draining;
 }
+
+/** Give queued close frames a bounded chance to flush before forcing the server down. */
+export function stopAfterSocketClose(options: {
+  stop: (force: boolean) => Promise<void>;
+  exit: (code: number) => void;
+  schedule?: (callback: () => void, timeoutMs: number) => ReturnType<typeof setTimeout>;
+  cancel?: (timer: ReturnType<typeof setTimeout>) => void;
+}): void {
+  let finished = false;
+  const done = (code: number) => {
+    if (finished) return;
+    finished = true;
+    (options.cancel ?? clearTimeout)(timer);
+    options.exit(code);
+  };
+  const force = () => {
+    if (finished) return;
+    try {
+      void options.stop(true).catch(() => {});
+    } catch {
+      // The hard deadline still applies if the runtime refuses to stop.
+    }
+    done(0);
+  };
+  const timer = options.schedule ? options.schedule(force, 500) : setTimeout(force, 500);
+  try {
+    void options.stop(false).then(() => done(0), () => done(1));
+  } catch {
+    done(1);
+  }
+}

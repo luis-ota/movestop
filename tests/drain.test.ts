@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, mock } from 'bun:test';
-import { DrainController, DRAIN_MESSAGE, drainHealth } from '../server/drain';
+import { DrainController, DRAIN_MESSAGE, drainHealth, stopAfterSocketClose } from '../server/drain';
 import { DuelRoom } from '../server/duel-room';
 import { fakeSocket, makePlayer, messagesOf } from './support/duel-harness';
 
@@ -93,5 +93,44 @@ describe('server drain', () => {
     expect(finish).toHaveBeenCalledWith(false);
     timeout!();
     expect(finish).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('shutdown socket flush', () => {
+  it('first waits for graceful stop and exits when connections close', async () => {
+    let resolve!: () => void;
+    const pending = new Promise<void>((done) => { resolve = done; });
+    const stop = mock(() => pending);
+    const exit = mock(() => {});
+    const cancel = mock(() => {});
+    let timeout!: () => void;
+    stopAfterSocketClose({
+      stop, exit, cancel,
+      schedule: (callback, ms) => { expect(ms).toBe(500); timeout = callback; return 1 as unknown as ReturnType<typeof setTimeout>; },
+    });
+    expect(stop).toHaveBeenCalledWith(false);
+    expect(exit).not.toHaveBeenCalled();
+    resolve();
+    await Promise.resolve();
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(exit).toHaveBeenCalledWith(0);
+    timeout();
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(exit).toHaveBeenCalledTimes(1);
+  });
+
+  it('forces a bounded shutdown if connections do not close', async () => {
+    const stop = mock((force: boolean) => force ? Promise.resolve() : new Promise<void>(() => {}));
+    const exit = mock(() => {});
+    let timeout!: () => void;
+    stopAfterSocketClose({
+      stop, exit, cancel: () => {},
+      schedule: (callback) => { timeout = callback; return 1 as unknown as ReturnType<typeof setTimeout>; },
+    });
+    timeout();
+    expect(stop.mock.calls.map(([force]) => force)).toEqual([false, true]);
+    expect(exit).toHaveBeenCalledWith(0);
+    await Promise.resolve();
+    expect(exit).toHaveBeenCalledTimes(1);
   });
 });

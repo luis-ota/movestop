@@ -20,11 +20,14 @@ allows existing matches up to 25 seconds to finish; a forced stop can interrupt 
 
 On SIGTERM/SIGINT the old process reports `/healthz` as 503, rejects new WebSocket
 upgrades with 503 and `Retry-After: 5`, and tells existing waiting clients to
-reconnect. Quick-match clients retry locally for at most 60 seconds with jittered
-backoff and cancellation; private room requests and active matches are not
+reconnect. After the first retry begins, quick-match clients retry locally for
+at most 60 continuous seconds, including any subsequent waiting, with jittered
+backoff and cancellation. Normal initial waiting before a retry is not timed.
+Private room requests and active matches are not
 automatically retried. Existing matched sockets continue until their room closes
 or the 25-second deadline expires; remaining rooms then close without a
-fabricated result. There is no persistent queue or room migration.
+fabricated result. A graceful socket stop allows up to 500 ms for pending close
+frames, but delivery is not guaranteed. There is no persistent queue or room migration.
 
 The current production container inspection returned `StopTimeout=<nil>`; the
 Coolify application API did not expose a stop-grace field. The actual timeout

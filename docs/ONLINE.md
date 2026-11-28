@@ -109,8 +109,13 @@ On `SIGTERM` or `SIGINT`, `/healthz` reports `503`, `ok: false`, and
 existing sockets cannot join, create a room, or start quick match. Idle and
 waiting players receive the existing `error` message with code
 `SERVER_DRAINING` and are disconnected. Quick-match clients queue locally and
-retry with exponential backoff and jitter for at most 60 seconds; the waiting
-screen offers cancellation. A failed initial upgrade is also retried because
+retry with exponential backoff and jitter; the waiting screen offers
+cancellation. A normal initial wait for an opponent has no retry deadline. The
+first retry starts one continuous 60-second deadline, including any subsequent
+re-admission and waiting; only a match, cancellation, terminal failure, or
+expiration ends it. At expiration the client closes its socket and does not
+retry; if a match started on the server but its message was still in transit,
+the normal disconnect rules apply. A failed initial upgrade is also retried because
 browsers cannot inspect its HTTP status. No queue is stored on the dying server
 or transferred between processes. This is not a durable or FIFO queue; closing
 the browser loses the request. Private rooms are not retried automatically and
@@ -121,7 +126,10 @@ subsequent rounds, until they close normally or 25 seconds have elapsed. At the
 deadline the server closes remaining rooms without declaring a winner, then
 closes its connections. Normal disconnect forfeits remain unchanged. Repeated
 signals do not extend the deadline. An external forced kill or shorter container
-grace period can interrupt matches earlier. A disconnect after a join was sent
+grace period can interrupt matches earlier. On shutdown the server allows up to
+500 ms for socket closure before forcing termination, but frame delivery is not
+guaranteed. If a drain notice is lost after join, the client cannot safely
+distinguish it from a match in progress and will not retry. A disconnect after a join was sent
 is ambiguous and is not retried unless the server explicitly notified drain;
 an active match is never retried, and no competitive action is replayed.
 

@@ -17,7 +17,7 @@ import type { Server, ServerWebSocket } from 'bun';
 import { createPaymentService, disabledPayments } from './payments/service';
 
 import { DuelRoom, type ServerPlayer, type SocketData } from './duel-room';
-import { DrainController, DRAIN_MESSAGE, drainHealth } from './drain';
+import { DrainController, DRAIN_MESSAGE, drainHealth, stopAfterSocketClose } from './drain';
 import {
   DUEL_RULES,
   isFinitePair,
@@ -892,17 +892,8 @@ const drain = new DrainController({
     // Close the room first: socket close callbacks must not create forfeits.
     for (const room of [...rooms.values()]) room.close();
     for (const ws of connections) ws.close(1012, 'server restarting');
-    // Force-close HTTP and WebSocket connections too; a hard exit bounds shutdown
-    // even if a runtime connection fails to close.
-    const fallback = setTimeout(() => process.exit(0), 500);
-    try {
-      void Promise.resolve(server.stop(true)).then(() => {
-        clearTimeout(fallback);
-        process.exit(0);
-      }, () => process.exit(1));
-    } catch {
-      process.exit(1);
-    }
+    // Do not immediately terminate the socket frames just queued above.
+    stopAfterSocketClose({ stop: (force) => server.stop(force), exit: (code) => process.exit(code) });
   },
 });
 
