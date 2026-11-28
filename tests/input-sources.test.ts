@@ -1,10 +1,11 @@
 import { expect, test } from 'bun:test';
-import { ControllerInput, type ControllerPad } from '../src/game/controller-input';
+import { ControllerInput, ControllerPoller, type ControllerPad } from '../src/game/controller-input';
 import { InputSources, type InputVector } from '../src/game/input-sources';
 import { CampaignInput } from '../src/game/campaign-input';
 import { DuelInput } from '../src/multiplayer/duel-input';
 import { Game } from '../src/game/game';
 import type { DuelClient } from '../src/multiplayer/duel-client';
+import { setTouchAim } from '../src/game/touch-aim';
 
 function pad(axes = [0, 0, 0, 0], buttons: number[] = []): ControllerPad {
   return { index: 0, connected: true, mapping: 'standard', axes, buttons: Array.from({ length: 16 }, (_, i) => ({ pressed: buttons.includes(i), value: buttons.includes(i) ? 1 : 0 })) };
@@ -171,4 +172,62 @@ test('controller replacement and reconnect suppress held actions until released'
   controller.suspend();
   controller.update([other]);
   expect(output.actions).toHaveLength(4);
+});
+
+test('poller releases on Gamepad API errors and recovers on the next scheduled frame', () => {
+  const { controller, output } = setup();
+  let fail = false;
+  let scheduled: (() => void) | undefined;
+  const poller = new ControllerPoller(
+    () => { if (fail) throw new Error('Gamepad API unavailable'); return [pad([1, 0, 0, 0], [7])]; },
+    (pads) => controller.update(pads),
+    () => controller.suspend(),
+    (next) => { scheduled = next; },
+  );
+  poller.frame();
+  expect(output.fire).toBe(true);
+  fail = true;
+  scheduled!();
+  expect(output.fire).toBe(false);
+  expect(output.move).toEqual({ x: 0, z: 0 });
+  fail = false;
+  scheduled!();
+  expect(output.fire).toBe(true);
+  expect(output.move).toEqual({ x: 1, z: 0 });
+  expect(scheduled).toBeDefined();
+});
+
+test('actual duel mouse event reclaims aim even when the vector is unchanged', () => {
+  let aim = { x: 0, z: 0 };
+  const client = { setAim: (x: number, z: number) => { aim = { x, z }; } };
+  const game = { screenAim: () => ({ x: 1, z: 0 }), setDuelAim: () => {} };
+  const duel = new DuelInput(client as unknown as DuelClient, game as unknown as Game);
+  const mouseMove = (duel as unknown as { onPointerMove: (e: Partial<PointerEvent>) => void }).onPointerMove;
+  mouseMove({ pointerType: 'mouse', clientX: 1, clientY: 1 });
+  duel.setAim(0, 1, 'controller');
+  expect(aim).toEqual({ x: 0, z: 1 });
+  mouseMove({ pointerType: 'mouse', clientX: 2, clientY: 2 });
+  expect(aim).toEqual({ x: 1, z: 0 });
+  duel.setAim(0, 0, 'mouse');
+  expect(aim).toEqual({ x: 0, z: 1 });
+});
+
+test('touch aim release never releases a held fire source in campaign or duel', () => {
+  let fire = false;
+  const campaign = new CampaignInput({
+    setTouchMove: () => {}, setTouchAim: () => { fire = false; },
+    setTouchFire: (on) => { fire = on; },
+    setPointerAimActive: () => {}, setPointerPosition: () => {},
+  });
+  campaign.setFire('touch', true);
+  setTouchAim(campaign, null, 0, 1);
+  setTouchAim(campaign, null, 0, 0);
+  expect(fire).toBe(true);
+  const client = { setAim: () => {}, setFiring: (on: boolean) => { fire = on; }, action: () => {} };
+  const game = { setDuelAim: () => {}, setDuelFiring: () => {}, duelLocalAction: () => {} };
+  const duel = new DuelInput(client as unknown as DuelClient, game as unknown as Game);
+  duel.setFiring(true);
+  setTouchAim(campaign, duel, 0, 1);
+  setTouchAim(campaign, duel, 0, 0);
+  expect(fire).toBe(true);
 });

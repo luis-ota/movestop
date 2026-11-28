@@ -86,3 +86,28 @@ export class ControllerInput {
     if (next.index !== null) this.rearm = false;
   }
 }
+
+/** Read failures release controller-owned state and never stop future frames. */
+export class ControllerPoller {
+  constructor(
+    private readonly read: () => readonly (ControllerPad | null)[] | null,
+    private readonly update: (pads: readonly (ControllerPad | null)[]) => void,
+    private readonly unavailable: () => void,
+    private readonly schedule: (callback: () => void) => void,
+  ) {}
+
+  frame = (): void => {
+    try {
+      let pads: readonly (ControllerPad | null)[] | null;
+      try {
+        pads = this.read();
+      } catch {
+        this.unavailable();
+        return;
+      }
+      if (pads) this.update(pads);
+    } finally {
+      this.schedule(this.frame);
+    }
+  };
+}

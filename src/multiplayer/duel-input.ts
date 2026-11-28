@@ -65,8 +65,8 @@ export class DuelInput {
     this.game.setDuelMove(this.move.x, this.move.z);
   }
 
-  setAim(x: number, z: number, source: InputSource = 'touch'): void {
-    this.sources.setAim(source, x, z);
+  setAim(x: number, z: number, source: InputSource = 'touch', takeOwnership = false): void {
+    this.sources.setAim(source, x, z, takeOwnership);
   }
 
   private applySourceAim(x: number, z: number): void {
@@ -150,7 +150,7 @@ export class DuelInput {
   private onPointerMove = (e: PointerEvent): void => {
     if (e.pointerType === 'touch') return;
     const aim = this.game.screenAim(e.clientX, e.clientY);
-    this.setAim(aim.x, aim.z, 'mouse');
+    this.setAim(aim.x, aim.z, 'mouse', true);
   };
 
   private onPointerDown = (e: PointerEvent): void => {
@@ -159,7 +159,7 @@ export class DuelInput {
     if (!target || target.tagName !== 'CANVAS') return;
     if (e.button === 0) {
       const aim = this.game.screenAim(e.clientX, e.clientY);
-      this.setAim(aim.x, aim.z, 'mouse');
+      this.setAim(aim.x, aim.z, 'mouse', true);
       this.setFiring(true, 'mouse');
     } else if (e.button === 2) {
       e.preventDefault();

@@ -9,8 +9,9 @@ import { audio } from './game/audio';
 import { purchasePack, paidWallet, observePayments, buyPaidItem } from './game/payments';
 import { DuelClient, type DuelEndInfo } from './multiplayer/duel-client';
 import { DuelInput } from './multiplayer/duel-input';
-import { ControllerInput } from './game/controller-input';
+import { ControllerInput, ControllerPoller } from './game/controller-input';
 import { CampaignInput } from './game/campaign-input';
+import { setTouchAim } from './game/touch-aim';
 import { OnlineUI } from './ui/online';
 import type { DuelSnapshot } from './shared/duel';
 
@@ -223,14 +224,8 @@ const actions: UIActions = {
     if (duelActive && duelInput) duelInput.setMove(x, z);
     else campaignInputs.setMove('touch', x, z);
   },
-  touchAim: (x, z, fire) => {
-    if (duelActive && duelInput) {
-      duelInput.setAim(x, z);
-      if (fire) duelInput.setFiring(true);
-    } else {
-      campaignInputs.setAim('touch', x, z);
-      campaignInputs.setFire('touch', fire);
-    }
+  touchAim: (x, z) => {
+    setTouchAim(campaignInputs, duelActive ? duelInput : null, x, z);
   },
   touchFire: (on) => {
     if (duelActive && duelInput) {
@@ -324,7 +319,7 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
-function pollController(): void {
+function readController(): readonly (Gamepad | null)[] | null {
   const target = controllerFocused && !document.hidden
     ? duelActive && duelInput ? 'duel' : game.getState() === 'playing' && !duelActive ? 'campaign' : null
     : null;
@@ -336,13 +331,11 @@ function pollController(): void {
     }
     controllerTarget = target;
   }
-  if (target) {
-    const pads = typeof navigator.getGamepads === 'function' ? navigator.getGamepads() : [];
-    controller.update(Array.from(pads));
-  }
-  requestAnimationFrame(pollController);
+  if (!target) return null;
+  return typeof navigator.getGamepads === 'function' ? Array.from(navigator.getGamepads()) : [];
 }
-requestAnimationFrame(pollController);
+const controllerPoller = new ControllerPoller(readController, (pads) => controller.update(pads), suspendController, (frame) => { requestAnimationFrame(frame); });
+requestAnimationFrame(controllerPoller.frame);
 
 function duelUrl(): string {
   const configured = (import.meta.env.VITE_DUEL_URL as string | undefined)?.trim();

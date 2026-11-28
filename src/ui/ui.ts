@@ -524,6 +524,7 @@ export class UI {
   private resetTouch(): void {
     this.actions.touchMove(0, 0);
     this.actions.touchFire(false);
+    this.actions.touchAim(0, 0, false);
     this.touchMoveId = -1;
     this.touchAimId = -1;
     this.root.querySelectorAll('.touch-stick, .touch-aim').forEach((el) => el.classList.remove('active', 'aiming'));
@@ -627,9 +628,11 @@ export class UI {
         this.touchAimId = -1;
         aim.classList.remove('aiming');
         this.actions.touchFire(false);
+        this.actions.touchAim(0, 0, false);
       };
       aim.addEventListener('pointerup', end);
       aim.addEventListener('pointercancel', end);
+      aim.addEventListener('lostpointercapture', end);
     }
 
     this.root.querySelectorAll<HTMLElement>('.touch-btn').forEach((btn) => {
