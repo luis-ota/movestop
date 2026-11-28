@@ -5,13 +5,13 @@
 [![Built with Bun](https://img.shields.io/badge/Bun-000000?logo=bun&logoColor=white)](https://bun.sh)
 [![Three.js](https://img.shields.io/badge/Three.js-000000?logo=three.js&logoColor=white)](https://threejs.org)
 
-Shooter voxel de samurai em que o tempo só anda quando você anda. Vite + Three.js; a campanha é 100% estática (save em `localStorage`, checkout de demonstração) e o duelo online usa um servidor Bun autoritativo.
+A voxel samurai shooter where time moves when you move. Vite + Three.js power the local campaign, while Bun provides authoritative online duels and an optional PostgreSQL-backed Stripe payment service. Payments are disabled by default.
 
 ## Sobre
 
 MOVESTOP é para quem gosta de ação com precisão, estética voxel e desafios de domínio do tempo. O jogo tem uma campanha de nove fases (com o midboss Ronin e o chefe O Relojoeiro) e um duelo 1v1 online com servidor autoritativo, matchmaking, salas privadas, rounds e controles de toque.
 
-Stack principal: **TypeScript**, **Three.js**, **Bun**, **Vite** e **Playwright** para verificação manual/E2E. O repositório inclui 140 testes automatizados (`bun test`) de movimento, navegação e IA dos inimigos, combate, dificuldade, save, ritmo de quadros, protocolo, rounds, snapshots, abuso e política de proxy, além de verificações no navegador (`bun run test:e2e`).
+Core stack: **TypeScript**, **Three.js**, **Bun**, **Vite** and **Playwright**. Run `bun test` for gameplay, protocol, security and payment-ledger tests. Payment tests use ephemeral PGlite, not a production database. Browser checks are available through `bun run test:e2e`.
 
 <p align="center">
   <img src="docs/assets/movestop-duel.jpg" alt="Duelo online do MOVESTOP no pátio de outono" width="720">
@@ -90,7 +90,7 @@ bun run dev        # Vite em :5173; /ws é proxiado para :8788
 - **Revanche** volta para a fila e cria uma nova sala; não preserva a dupla nem o placar anterior.
 - O servidor valida Origin, limita conexões/IP, tamanho de mensagem, taxa e sequência; cooldowns, munição, foco e acertos são todos checados no servidor.
 - Em produção, use TLS (`wss://`) atrás de um proxy, `ALLOWED_ORIGINS`, `NODE_ENV=production` e o `Dockerfile`. Veja `docs/ONLINE.md`.
-- **Limitações honestas:** salas são efêmeras e em memória; não há contas, ranking, reconexão, espectadores ou chat. Wallhack/aimbot não são totalmente detectáveis. **Compras reais não são server-side neste protótipo** — o checkout é uma demonstração local e, em produção, precisa de webhook assinado + entitlement no servidor. O servidor de duelo não processa pagamentos.
+- **Limitations:** duel rooms are ephemeral and in memory; there are no player accounts, ranking, reconnect, spectators or chat. Campaign progress and earned coins remain local and editable. The optional payment service has a separate paid wallet, signed Stripe webhooks and recovery keys; it does not change duel simulation. See [payment release gates](docs/PAYMENTS.md) before enabling real charges.
 
 ## Estrutura
 
@@ -105,7 +105,7 @@ bun run dev        # Vite em :5173; /ws é proxiado para :8788
 - `src/ui/online.ts` / `src/online.css` — lobby, fila, HUD e resultado do duelo.
 - `src/multiplayer/` — transporte WebSocket e adaptador de input.
 - `server/` — servidor autoritativo, salas, validação e hardening.
-- `tests/` — 140 testes de movimento, navegação, IA, dificuldade, save, ritmo de quadros, protocolo, rounds, combate, snapshots, abuso e IP de proxy.
+- `tests/` — gameplay, navigation, AI, save, pacing, protocol, security and PostgreSQL payment tests.
 - `e2e/` — verificações no navegador: inimigos no sandbox, renderização e economia de energia.
 
 ## Open source
@@ -122,6 +122,11 @@ MOVESTOP is released under the [MIT License](LICENSE). The project is currently 
 
 Issues and pull requests are welcome. There is no CLA at this time.
 
-## Monetização
+## Payments
 
-`docs/BUSINESS.md` reúne a pesquisa. No protótipo, o checkout é explicitamente uma demonstração local; em produção, troque `purchasePack()` por um checkout hospedado e valide a compra por webhook. Nada é pay-to-win.
+See [docs/PAYMENTS.md](docs/PAYMENTS.md) for Stripe Checkout, PostgreSQL, recovery,
+refund review, tests and launch requirements. Configure secrets only through Coolify;
+never create a `.env` file or commit credentials. Paid coins can buy gameplay upgrades,
+so the current catalog must not be marketed as cosmetics-only or "no pay-to-win".
+The older [business research](docs/BUSINESS.md) is planning material, not a description
+of the implemented payment architecture.
