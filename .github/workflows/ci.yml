@@ -81,3 +81,16 @@ jobs:
           cache-to: type=gha,mode=max,scope=movestop-ci
           provenance: false
           sbom: false
+
+      - name: Verify production image origin policy offline
+        timeout-minutes: 2
+        run: |
+          docker image inspect movestop:ci --format 'Image ID: {{.Id}}'
+          docker run --rm --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --memory 512m --cpus 1 --pids-limit 128 \
+            --tmpfs /tmp:rw,nosuid,nodev,noexec,size=64m,mode=1777 \
+            --env HOME=/tmp --env TMPDIR=/tmp --env NODE_ENV=production \
+            --env PAYMENTS_ENABLED=0 --env ALLOWED_ORIGINS=https://allowed.example \
+            --env TRUST_PROXY=0 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/tests/verify-image-bundle.mjs,dst=/verify-image-bundle.mjs,readonly" \
+            --entrypoint bun movestop:ci /verify-image-bundle.mjs

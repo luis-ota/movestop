@@ -11,7 +11,7 @@ A voxel samurai shooter where time moves when you move. Vite + Three.js power th
 
 MOVESTOP é para quem gosta de ação com precisão, estética voxel e desafios de domínio do tempo. O jogo tem uma campanha de nove fases (com o midboss Ronin e o chefe O Relojoeiro) e um duelo 1v1 online com servidor autoritativo, matchmaking, salas privadas, rounds e controles de toque.
 
-Core stack: **TypeScript**, **Three.js**, **Bun**, **Vite**, and **Playwright** for manual and E2E verification. The repository includes 332 automated tests (`bun test`) covering movement, navigation, enemy AI, combat, difficulty, saves, frame pacing, protocol, rounds, snapshots, abuse, and proxy policy, plus browser checks (`bun run test:e2e`). Payment tests use ephemeral PGlite, not a production database.
+Core stack: **TypeScript**, **Three.js**, **Bun**, **Vite**, and **Playwright** for manual and E2E verification. The repository includes 333 automated tests (`bun test`) covering movement, navigation, enemy AI, combat, difficulty, saves, frame pacing, protocol, rounds, snapshots, abuse, and proxy policy, plus browser checks (`bun run test:e2e`). Payment tests use ephemeral PGlite, not a production database.
 
 <p align="center">
   <img src="docs/assets/movestop-duel.jpg" alt="Duelo online do MOVESTOP no pátio de outono" width="720">
@@ -106,7 +106,7 @@ bun run dev        # Vite em :5173; /ws é proxiado para :8788
 - `src/ui/online.ts` / `src/online.css` — lobby, fila, HUD e resultado do duelo.
 - `src/multiplayer/` — transporte WebSocket e adaptador de input.
 - `server/` — servidor autoritativo, salas, validação e hardening.
-- `tests/` — 332 tests covering movement, navigation, AI, difficulty, saves, frame pacing, protocol, rounds, combat, snapshots, abuse, and proxy IP handling. Payment tests (gameplay ledger, PostgreSQL via PGlite, hardening) are in `tests/payments*.test.ts`.
+- `tests/` — 333 tests covering movement, navigation, AI, difficulty, saves, frame pacing, protocol, rounds, combat, snapshots, abuse, and proxy IP handling. Payment tests (gameplay ledger, PostgreSQL via PGlite, hardening) are in `tests/payments*.test.ts`.
 - `e2e/` — verificações no navegador: inimigos no sandbox, renderização e economia de energia.
 
 ## Open source
