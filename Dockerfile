@@ -16,7 +16,8 @@ RUN bun run build
 # Strict server typecheck before packaging the runtime.
 RUN bun run typecheck:server
 # Bundle the server, Stripe SDK and PostgreSQL client.
-RUN bun build server/index.ts --target=bun --outdir=/tmp/server-check
+# NODE_ENV must be defined at build time: Bun can fold it into the bundle.
+RUN bun build server/index.ts --target=bun --define 'process.env.NODE_ENV="production"' --outdir=/tmp/server-check
 
 # --- runtime: Bun executes TypeScript directly, no client node_modules needed -
 FROM oven/bun:1.4.4-alpine AS runtime
