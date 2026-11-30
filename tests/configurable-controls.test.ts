@@ -64,13 +64,13 @@ test('shared production mouse listener routes campaign and duel, releases origin
     aim() {}, fire: on => duelMode ? duel.setFiring(on, 'mouse') : campaign.setFire('mouse', on),
     action: action => { if (duelMode) duel.action(action); else events.push(`campaign ${action}`); },
   });
-  win.emit('pointerdown', { target: canvas, button: 2 }); expect(events).toContain('campaign slash'); win.emit('pointerup', { target: canvas, button: 2 });
-  win.emit('pointerdown', { target: canvas, button: 0 }); expect(events).toContain('campaign shot');
-  swapBinding(bindings, 'shoot', 2); win.emit('pointerup', { target: canvas, button: 0 }); expect(events.at(-1)).toBe('campaign fire false');
-  const before = events.length; win.emit('pointerdown', { target: { tagName: 'BUTTON' }, button: 2 }); expect(events.length).toBe(before);
-  active = false; expect(canvas.emit('contextmenu').prevented).toBe(false); win.emit('pointerdown', { target: canvas, button: 2 }); expect(events.length).toBe(before);
+  win.emit('mousedown', { target: canvas, button: 2 }); expect(events).toContain('campaign slash'); win.emit('mouseup', { target: canvas, button: 2 });
+  win.emit('mousedown', { target: canvas, button: 0 }); expect(events).toContain('campaign shot');
+  swapBinding(bindings, 'shoot', 2); win.emit('mouseup', { target: canvas, button: 0 }); expect(events.at(-1)).toBe('campaign fire false');
+  const before = events.length; win.emit('mousedown', { target: { tagName: 'BUTTON' }, button: 2 }); expect(events.length).toBe(before);
+  active = false; expect(canvas.emit('contextmenu').prevented).toBe(false); win.emit('mousedown', { target: canvas, button: 2 }); expect(events.length).toBe(before);
   active = true; expect(canvas.emit('contextmenu').prevented).toBe(true);
-  duelMode = true; win.emit('pointerdown', { target: canvas, button: 0 }); expect(events).toContain('duel slash');
-  win.emit('pointerup', { target: canvas, button: 0 }); win.emit('pointerdown', { target: canvas, button: 2 }); expect(events).toContain('duel fire true'); expect(events).toContain('duel shoot');
+  duelMode = true; win.emit('mousedown', { target: canvas, button: 0 }); expect(events).toContain('duel slash');
+  win.emit('mouseup', { target: canvas, button: 0 }); win.emit('mousedown', { target: canvas, button: 2 }); expect(events).toContain('duel fire true'); expect(events).toContain('duel shoot');
   win.emit('blur'); expect(events.at(-1)).toBe('duel fire false');
 });

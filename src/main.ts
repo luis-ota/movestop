@@ -152,6 +152,7 @@ const mouseInput = installMouseInput(window, canvas, () => duelActive ? Boolean(
   aim: (x, y) => { if (duelActive && duelInput) { const aim = game.screenAim(x, y); duelInput.setAim(aim.x, aim.z, 'mouse', true); } else campaignInputs.pointerActivity(x, y); },
   fire: on => { if (on) mouseFireTarget = duelActive && duelInput ? 'duel' : 'campaign'; if (mouseFireTarget === 'duel') duelInput?.setFiring(on, 'mouse'); else if (mouseFireTarget === 'campaign') campaignInputs.setFire('mouse', on); if (!on) mouseFireTarget = null; },
   action: action => { if (duelActive && duelInput) duelInput.action(action); else if (action === 'slash') game.inputSlash(); else if (action === 'parry') game.inputParry(); else if (action === 'dash') game.inputDash(); else game.inputSpecial(); },
+  feedback: action => { if (!duelActive) ui.showMouseFeedback(action); },
 });
 function campaignPointer(e: PointerEvent): void {
   if (e.pointerType === 'touch' || duelActive || game.getState() !== 'playing') return;

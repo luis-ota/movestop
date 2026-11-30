@@ -22,7 +22,7 @@ import {
 } from '../game/catalog';
 import type { SaveData } from '../game/save';
 import { applyMotionSetting, renderSettings } from './settings';
-import type { ControlPreferences } from '../game/control-preferences';
+import type { CombatAction, ControlPreferences } from '../game/control-preferences';
 import { updateBindingHints } from './binding-hints';
 import { DIFFICULTIES, DIFFICULTY_ORDER, getDifficulty, isDifficulty, type Difficulty } from '../game/difficulty';
 import type { HudState, LevelInfo } from '../game/game';
@@ -356,12 +356,6 @@ export class UI {
       if (this.active !== 'hud') return;
       placeCrosshair(this.crosshair, e.clientX, e.clientY);
     });
-    window.addEventListener('pointerdown', (e) => {
-      if (this.active !== 'hud') return;
-      this.crosshair.classList.remove('shoot', 'parry');
-      this.crosshair.classList.add(e.button === 0 ? 'shoot' : 'parry');
-      window.setTimeout(() => this.crosshair.classList.remove('shoot', 'parry'), 150);
-    });
 
     const coarse = window.matchMedia('(pointer: coarse)').matches;
     const touch = coarse || (window.innerWidth < 900 && navigator.maxTouchPoints > 0);
@@ -370,6 +364,14 @@ export class UI {
       this.bindTouch();
       bindTouchLifecycle(window, document, () => this.resetTouch());
     }
+  }
+
+  showMouseFeedback(action: CombatAction): void {
+    if (this.active !== 'hud') return;
+    this.crosshair.classList.remove('shoot', 'parry');
+    if (action !== 'shoot' && action !== 'parry') return;
+    this.crosshair.classList.add(action);
+    window.setTimeout(() => this.crosshair.classList.remove('shoot', 'parry'), 150);
   }
 
   private async handle(action: string, el: HTMLElement): Promise<void> {

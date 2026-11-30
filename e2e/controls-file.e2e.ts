@@ -27,13 +27,20 @@ try {
   });
   await page.goto(`file://${dir}/index.html`);
   await page.getByRole('heading', { name: 'Controls' }).waitFor();
+  if (process.env.CONTROLS_ARTIFACT_DIR) {
+    await page.screenshot({ path: join(process.env.CONTROLS_ARTIFACT_DIR, 'controls-desktop.png') });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.screenshot({ path: join(process.env.CONTROLS_ARTIFACT_DIR, 'controls-mobile.png') });
+    await page.setViewportSize({ width: 1280, height: 800 });
+  }
   const button = (name: string) => page.getByRole('button', { name });
   const assertText = async (name: string, expected: string) => { const text = await button(name).textContent(); if (text !== expected) throw new Error(`${name}: expected ${expected}, received ${text}`); };
   await button('Change Move up key binding').click(); await page.keyboard.press('KeyS');
   await assertText('Change Move up key binding', 'S'); await assertText('Change Move down key binding', 'W');
   await button('Change Fire mouse binding').click(); await page.keyboard.press('Escape'); await assertText('Change Fire mouse binding', 'Left mouse');
   await button('Change Fire mouse binding').click();
-  await page.evaluate(() => { const canvas = document.querySelector('canvas')!; canvas.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerType: 'mouse', button: 0 })); canvas.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerType: 'mouse', button: 0 })); canvas.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })); });
+  await page.evaluate(() => { const canvas = document.querySelector('canvas')!; canvas.style.cssText = 'position:fixed;left:0;bottom:0;width:30px;height:30px;z-index:9999'; });
+  await page.mouse.click(10, 790);
   const shots = await page.evaluate(() => (window as unknown as { fixture: { shots: number } }).fixture.shots);
   if (shots !== 0) throw new Error('Mouse capture leaked into gameplay.');
   await button('Change Fire mouse binding').click(); await page.locator('main').click({ button: 'right', position: { x: 10, y: 10 } });
@@ -61,6 +68,12 @@ try {
   await page.getByRole('heading', { name: 'Controls' }).waitFor();
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   if (!await page.locator('[data-screen="pause"] [data-action="settings"]').evaluate(element => element === document.activeElement)) throw new Error('Pause focus was not restored.');
+  await page.evaluate(() => { const ui = (window as any).ui; ui.showHUD(); ui.showMouseFeedback('slash'); });
+  if (await page.locator('#crosshair').evaluate(element => element.classList.contains('parry'))) throw new Error('Slash incorrectly showed parry feedback.');
+  await page.evaluate(() => (window as any).ui.showMouseFeedback('parry'));
+  if (!await page.locator('#crosshair').evaluate(element => element.classList.contains('parry'))) throw new Error('Parry feedback was not shown.');
+  await page.evaluate(() => (window as any).ui.showMouseFeedback('slash'));
+  if (await page.locator('#crosshair').evaluate(element => element.classList.contains('parry'))) throw new Error('Slash did not clear old parry feedback.');
   if (errors.length) throw new Error(`Page errors: ${errors.join('; ')}`);
   console.log('Controls file fixture: keyboard swap, Escape, mouse swap, gamepad capture/disconnect and reset passed.');
 } finally {
