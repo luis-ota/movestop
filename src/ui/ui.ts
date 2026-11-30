@@ -22,6 +22,7 @@ import {
 } from '../game/catalog';
 import type { SaveData } from '../game/save';
 import { applyMotionSetting, renderSettings } from './settings';
+import type { ControlPreferences } from '../game/control-preferences';
 import { updateBindingHints } from './binding-hints';
 import { DIFFICULTIES, DIFFICULTY_ORDER, getDifficulty, isDifficulty, type Difficulty } from '../game/difficulty';
 import type { HudState, LevelInfo } from '../game/game';
@@ -254,6 +255,8 @@ export class UI {
   private getSave: () => SaveData;
   private actions: UIActions;
   private active = '';
+  private settingsOrigin: 'menu' | 'pause' = 'menu';
+  private cleanupSettings: (() => void) | null = null;
   private tab: ShopTab = 'personagens';
   private modal!: HTMLElement;
   private crosshair!: HTMLElement;
@@ -278,7 +281,7 @@ export class UI {
   private lastDeathView: DeathView | null = null;
   private lastWinView: WinView | null = null;
 
-  constructor(root: HTMLElement, getSave: () => SaveData, actions: UIActions) {
+  constructor(root: HTMLElement, getSave: () => SaveData, actions: UIActions, private readonly controls: ControlPreferences, private readonly getSettingsSave: () => SaveData) {
     this.root = root;
     this.getSave = getSave;
     this.actions = actions;
@@ -373,12 +376,12 @@ export class UI {
     const id = el.dataset.id ?? '';
     switch (action) {
       case 'settings':
+        this.settingsOrigin = this.active === 'pause' ? 'pause' : 'menu';
         this.activate('settings');
-        renderSettings(this.screen('settings'), this.getSave());
+        this.cleanupSettings = renderSettings(this.screen('settings'), this.getSettingsSave(), this.controls, () => this.closeSettings());
         break;
       case 'settings-back':
-        this.showMenu();
-        this.screen('menu').querySelector<HTMLElement>('[data-action="settings"]')?.focus();
+        this.closeSettings();
         break;
       case 'play':
         this.actions.play();
@@ -732,7 +735,7 @@ export class UI {
     this.active = name;
     this.root.querySelectorAll('.screen').forEach((s) => s.classList.remove('active'));
     const target = this.screen(name);
-    if (target) updateBindingHints(target, this.getSave().accessibility.keys);
+    if (target) updateBindingHints(target, this.getSave().accessibility.keys, this.controls.mouse);
     if (target) target.classList.add('active');
     document.body.classList.toggle('playing', name === 'hud');
     this.crosshair.classList.toggle('active', name === 'hud');
@@ -783,7 +786,7 @@ export class UI {
           <button class="btn ghost" data-action="online">Duelo online <span class="beta">beta</span></button>
           <button class="btn ghost" data-action="levels">Campanha</button>
           <button class="btn ghost" data-action="roster">Personagens</button>
-          <button class="btn ghost" data-action="settings">Accessibility settings</button>
+          <button class="btn ghost" data-action="settings">Controls</button>
         </nav>
         <div class="next-line">
           <span class="next-chip">Fase ${String(next.id).padStart(2, '0')}</span>
@@ -794,9 +797,9 @@ export class UI {
       <footer class="menu-footer">
         <div class="controls-mini">
           <span class="hint-row"><kbd data-binding="move"></kbd> Move</span>
-          <span class="hint-row"><kbd data-binding="shoot"></kbd> / click Shoot</span>
+          <span class="hint-row"><kbd data-binding="shoot"></kbd> Shoot</span>
           <span class="hint-row"><kbd data-binding="slash"></kbd> Slash</span>
-          <span class="hint-row"><kbd data-binding="parry"></kbd> / right click Parry</span>
+          <span class="hint-row"><kbd data-binding="parry"></kbd> Parry</span>
           <span class="hint-row"><kbd data-binding="dash"></kbd> Dash</span>
           <span class="hint-row"><kbd data-binding="special"></kbd> Special</span>
         </div>
@@ -861,9 +864,9 @@ export class UI {
           <p class="side-note">As 3 estrelas dependem do tempo: complete dentro do par, sem correr. Morrer não apaga seu melhor tempo.</p>
           <div class="controls-mini">
             <span class="hint-row"><kbd data-binding="move"></kbd> Move</span>
-            <span class="hint-row"><kbd data-binding="shoot"></kbd> / click Shoot</span>
+            <span class="hint-row"><kbd data-binding="shoot"></kbd> Shoot</span>
             <span class="hint-row"><kbd data-binding="slash"></kbd> Slash</span>
-            <span class="hint-row"><kbd data-binding="parry"></kbd> / right click Parry</span>
+            <span class="hint-row"><kbd data-binding="parry"></kbd> Parry</span>
             <span class="hint-row"><kbd data-binding="dash"></kbd> Dash</span>
             <span class="hint-row"><kbd data-binding="special"></kbd> Special</span>
           </div>
@@ -1082,9 +1085,9 @@ export class UI {
         <div class="brief-char"><span>Personagem</span><b>${info.character.name}</b><em>${info.character.perkDesc}</em></div>
         <div class="brief-controls">
           <span class="hint-row"><kbd data-binding="move"></kbd> Move = time moves</span>
-          <span class="hint-row"><kbd data-binding="shoot"></kbd> / click Shoot</span>
+          <span class="hint-row"><kbd data-binding="shoot"></kbd> Shoot</span>
           <span class="hint-row"><kbd data-binding="slash"></kbd> Slash</span>
-          <span class="hint-row"><kbd data-binding="parry"></kbd> / right click Parry</span>
+          <span class="hint-row"><kbd data-binding="parry"></kbd> Parry</span>
           <span class="hint-row"><kbd data-binding="dash"></kbd> Dash</span>
           <span class="hint-row"><kbd data-binding="special"></kbd> Special</span>
         </div>
@@ -1151,9 +1154,9 @@ export class UI {
           </div>
           <div class="hud-hints">
             <span class="hint-row"><kbd data-binding="move"></kbd> Move</span>
-            <span class="hint-row"><kbd data-binding="shoot"></kbd> / click Shoot</span>
+            <span class="hint-row"><kbd data-binding="shoot"></kbd> Shoot</span>
             <span class="hint-row"><kbd data-binding="slash"></kbd> Slash</span>
-            <span class="hint-row"><kbd data-binding="parry"></kbd> / right click Parry</span>
+            <span class="hint-row"><kbd data-binding="parry"></kbd> Parry</span>
             <span class="hint-row"><kbd data-binding="dash"></kbd> Dash</span>
           </div>
         </div>
@@ -1365,9 +1368,16 @@ export class UI {
         <div class="row"><button class="btn ghost" data-action="restart">Recomeçar</button><button class="btn ghost" data-action="quit">Sair</button></div>
         <button class="btn ghost sm wide" data-action="mute">${save.muted ? 'Som desligado' : 'Som ligado'}</button>
         <button class="btn ghost sm wide" data-action="economy" aria-pressed="${save.economy}" title="Desenha a 30 quadros por segundo: menos uso de CPU e bateria">${save.economy ? 'Economia de energia ligada · 30 fps' : 'Economia de energia desligada · 60 fps'}</button>
+        <button class="btn ghost sm wide" data-action="settings">Controls</button>
       </div>
     </div>`;
     this.activate('pause');
+  }
+
+  closeSettings(): void {
+    this.cleanupSettings?.(); this.cleanupSettings = null;
+    if (this.settingsOrigin === 'pause') this.showPause(); else this.showMenu();
+    this.screen(this.settingsOrigin).querySelector<HTMLElement>('[data-action="settings"]')?.focus();
   }
 
   showDeath(view: DeathView): void {

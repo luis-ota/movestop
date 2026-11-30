@@ -33,8 +33,6 @@ export class DuelInput {
     window.addEventListener('blur', this.onBlur);
     window.addEventListener('focusin', this.clearKeyboard);
     window.addEventListener('pointermove', this.onPointerMove);
-    window.addEventListener('pointerdown', this.onPointerDown);
-    window.addEventListener('pointerup', this.onPointerUp);
     this.aim = { x: 1, z: 0 };
     this.applyAim();
   }
@@ -47,8 +45,6 @@ export class DuelInput {
     window.removeEventListener('blur', this.onBlur);
     window.removeEventListener('focusin', this.clearKeyboard);
     window.removeEventListener('pointermove', this.onPointerMove);
-    window.removeEventListener('pointerdown', this.onPointerDown);
-    window.removeEventListener('pointerup', this.onPointerUp);
     this.keys.clear();
     for (const source of ['keyboard', 'mouse', 'touch', 'controller'] as const) this.sources.clear(source);
     this.client.setFiring(false);
@@ -157,22 +153,4 @@ export class DuelInput {
     this.setAim(aim.x, aim.z, 'mouse', true);
   };
 
-  private onPointerDown = (e: PointerEvent): void => {
-    if (e.pointerType === 'touch') return;
-    const target = e.target as HTMLElement | null;
-    if (!target || target.tagName !== 'CANVAS') return;
-    if (e.button === 0) {
-      const aim = this.game.screenAim(e.clientX, e.clientY);
-      this.setAim(aim.x, aim.z, 'mouse', true);
-      this.setFiring(true, 'mouse');
-    } else if (e.button === 2) {
-      e.preventDefault();
-      this.action('parry');
-    }
-  };
-
-  private onPointerUp = (e: PointerEvent): void => {
-    if (e.pointerType === 'touch') return;
-    if (e.button === 0) this.setFiring(false, 'mouse');
-  };
 }

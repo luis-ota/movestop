@@ -6,6 +6,7 @@ import {
 import '../online.css';
 import { DEFAULT_KEYS, type KeyBindings } from '../game/settings';
 import { updateBindingHints } from './binding-hints';
+import type { CombatBindings } from '../game/control-preferences';
 import {
   bannerView,
   clampNumber,
@@ -157,7 +158,7 @@ export class OnlineUI {
   private lastBannerKey = '';
   private lastWorldKey = '';
 
-  constructor(root: HTMLElement, actions: OnlineActions, private readonly getKeys: () => KeyBindings = () => DEFAULT_KEYS) {
+  constructor(root: HTMLElement, actions: OnlineActions, private readonly getKeys: () => KeyBindings = () => DEFAULT_KEYS, private readonly getMouse?: () => CombatBindings) {
     this.root = root;
     this.actions = actions;
 
@@ -333,7 +334,7 @@ export class OnlineUI {
 
   showDuel(): void {
     this.ensureHud();
-    updateBindingHints(this.hudSection, this.getKeys());
+    updateBindingHints(this.hudSection, this.getKeys(), this.getMouse?.());
     this.resetHud();
     this.activate('hud', this.hudSection);
   }
@@ -620,9 +621,9 @@ export class OnlineUI {
         </span>
         <span class="online-hud-hints" aria-label="Controles no desktop">
           <span class="online-hint"><b class="online-key" data-binding="move"></b> Move</span>
-          <span class="online-hint"><b class="online-key" data-binding="shoot"></b> / click Shoot</span>
+          <span class="online-hint"><b class="online-key" data-binding="shoot"></b> Shoot</span>
           <span class="online-hint"><b class="online-key" data-binding="slash"></b> Slash</span>
-          <span class="online-hint"><b class="online-key" data-binding="parry"></b> / right click Parry</span>
+          <span class="online-hint"><b class="online-key" data-binding="parry"></b> Parry</span>
           <span class="online-hint"><b class="online-key" data-binding="dash"></b> Dash</span>
           <span class="online-hint"><b class="online-key" data-binding="special"></b> Special</span>
         </span>

@@ -7,6 +7,7 @@ export function installKeyboardMapping(
   getMode: () => string | boolean,
   getKeys: () => KeyBindings,
   makeEvent: (type: string, init: KeyboardEventInit) => KeyboardEvent = (type, init) => new KeyboardEvent(type, init),
+  fire?: (on: boolean) => void,
 ): { release: () => void } {
   const generated = new WeakSet<KeyboardEvent>();
   const held = new Map<string, string | null>();
@@ -14,6 +15,7 @@ export function installKeyboardMapping(
   const blocked = new Set<string>();
   let mode = getMode();
   const dispatch = (type: 'keydown' | 'keyup', code: string): void => {
+    if (code === 'Space' && fire) { fire(type === 'keydown'); return; }
     const translated = makeEvent(type, { code, bubbles: true, cancelable: true });
     generated.add(translated);
     target.dispatchEvent(translated);
@@ -68,7 +70,9 @@ export function installKeyboardMapping(
       if (!currentMode) return;
       const code = canonicalGameKey(physical, getKeys());
       if (event.repeat && code !== undefined) { event.stopImmediatePropagation(); return; }
-      if (ignoreKeyDown(event)) {
+      const modifierItself = /^(Control|Alt|Meta)(Left|Right)$/.test(physical) &&
+        !(event.ctrlKey && !physical.startsWith('Control')) && !(event.altKey && !physical.startsWith('Alt')) && !(event.metaKey && !physical.startsWith('Meta'));
+      if (ignoreKeyDown(event) && !modifierItself) {
         // Do not start gameplay, but leave browser shortcuts intact.
         if (code !== undefined) event.stopImmediatePropagation();
         return;

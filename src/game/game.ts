@@ -1472,13 +1472,6 @@ export class Game {
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
     window.addEventListener('blur', () => this.releaseInputs());
 
-    this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-    this.canvas.addEventListener('pointerdown', (e) => {
-      if (document.body.classList.contains('touch')) return;
-      if (this.state !== 'playing') return;
-      if (e.button === 0) this.tryShoot();
-      if (e.button === 2) this.tryParry();
-    });
     window.addEventListener('pointermove', (e) => {
       // a finger on the joystick/buttons is not the cursor; it used to spin the character toward the thumb
       if (e.pointerType === 'touch') return;

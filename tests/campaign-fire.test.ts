@@ -75,25 +75,3 @@ test('aggregate edge fires once, held ticks respect cooldown, releases never sho
   g.updateHeldFire();
   expect(attempts()).toBe(before);
 });
-
-test('existing mouse pointerdown still attempts exactly one shot', () => {
-  const { game, g, attempts, bullets } = setup();
-  const listeners = new Map<string, (event: any) => void>();
-  g.keys = new Set();
-  g.canvas = { addEventListener: (name: string, callback: (event: any) => void) => listeners.set(name, callback) };
-  const previousWindow = globalThis.window;
-  const previousDocument = globalThis.document;
-  Object.assign(globalThis, { window: { addEventListener: () => {} }, document: { body: { classList: { contains: () => false } } } });
-  try {
-    g.bindInput();
-    listeners.get('pointerdown')!({ button: 0 });
-    expect(attempts()).toBe(1);
-    expect(bullets()).toBe(1);
-    expect(g.player.ammo).toBe(9);
-  } finally {
-    if (previousWindow === undefined) Reflect.deleteProperty(globalThis, 'window');
-    else Object.assign(globalThis, { window: previousWindow });
-    if (previousDocument === undefined) Reflect.deleteProperty(globalThis, 'document');
-    else Object.assign(globalThis, { document: previousDocument });
-  }
-});
