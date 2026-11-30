@@ -66,6 +66,16 @@ describe('ronin: ritmo por dificuldade', () => {
       expect(hard).toBeLessThan(easy);
     }
   });
+
+  it('o Normal fica entre o Fácil e o Difícil em cada fase', () => {
+    for (const phase of [1, 2] as const) {
+      const easy = byPhase(t.attackCooldown.easy, phase);
+      const normal = byPhase(t.attackCooldown.normal, phase);
+      const hard = byPhase(t.attackCooldown.hard, phase);
+      expect(normal).toBeLessThan(easy);
+      expect(normal).toBeGreaterThan(hard);
+    }
+  });
 });
 
 describe('ronin: segunda fase mais rápida', () => {
@@ -73,7 +83,7 @@ describe('ronin: segunda fase mais rápida', () => {
     expect(byPhase(t.heavy.windup, 2)).toBeLessThan(byPhase(t.heavy.windup, 1));
     expect(byPhase(t.heavy.recovery, 2)).toBeLessThan(byPhase(t.heavy.recovery, 1));
     expect(byPhase(t.shuriken.windup, 2)).toBeLessThan(byPhase(t.shuriken.windup, 1));
-    for (const d of ['easy', 'hard', 'impossible'] as const) {
+    for (const d of ['easy', 'normal', 'hard', 'impossible'] as const) {
       expect(byPhase(t.attackCooldown[d], 2)).toBeLessThan(byPhase(t.attackCooldown[d], 1));
     }
     expect(byPhase(t.arrows.count, 2)).toBeGreaterThan(byPhase(t.arrows.count, 1));

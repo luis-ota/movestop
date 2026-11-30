@@ -21,11 +21,17 @@ import {
   SkinDef,
 } from '../game/catalog';
 import type { SaveData } from '../game/save';
-import { DIFFICULTIES, DIFFICULTY_ORDER, getDifficulty, type Difficulty } from '../game/difficulty';
+import { applyMotionSetting, renderSettings } from './settings';
+import type { CombatAction, ControlPreferences } from '../game/control-preferences';
+import { updateBindingHints } from './binding-hints';
+import { DIFFICULTIES, DIFFICULTY_ORDER, getDifficulty, isDifficulty, type Difficulty } from '../game/difficulty';
 import type { HudState, LevelInfo } from '../game/game';
-import { formatBRL } from '../game/payments';
+import { formatBRL, recoveryKey, restorePayments, syncPayments, paidWallet, savedRecoveryKey, RecoveryKeyReplacementError, paymentsAvailable } from '../game/payments';
+import { purchaseSource, type PurchaseQuote } from '../game/shop-economy';
 import * as THREE from 'three';
 import { PlayerAvatar } from '../game/voxel';
+import { bindTouchLifecycle, duelTouchHud, emptyTouchHud, renderTouchHud, TouchFireSources, loadDragToFire, saveDragToFire } from './mobile-controls';
+import type { DuelSnapshot } from '../shared/duel';
 
 export type ShopTab = 'personagens' | 'temas' | 'rastros' | 'melhorias' | 'moedas';
 
@@ -63,7 +69,7 @@ export interface UIActions {
   retry: () => void;
   revive: () => void;
   reviveShop: () => void;
-  buyItem: (id: string) => boolean;
+  buyItem: (id: string, quote: PurchaseQuote) => Promise<boolean>;
   equipItem: (id: string) => boolean;
   confirmPack: (id: string) => Promise<{ ok: boolean; pending?: boolean; error?: string }>;
   toggleMute: () => void;
@@ -250,6 +256,8 @@ export class UI {
   private getSave: () => SaveData;
   private actions: UIActions;
   private active = '';
+  private settingsOrigin: 'menu' | 'pause' = 'menu';
+  private cleanupSettings: (() => void) | null = null;
   private tab: ShopTab = 'personagens';
   private modal!: HTMLElement;
   private crosshair!: HTMLElement;
@@ -261,8 +269,14 @@ export class UI {
   private touchIai!: HTMLElement;
   private touchAimId = -1;
   private touchMoveId = -1;
+  private touchFireId = -1;
+  private dragToFire = false;
+  private touchFireSources: TouchFireSources;
   private toasts!: HTMLElement;
   private currentPackId: string | null = null;
+  private itemQuote: PurchaseQuote | null = null;
+  /** Valid restore key waiting for explicit replacement confirmation; never persisted. */
+  private pendingRestoreKey: string | null = null;
   private afterModalRefresh = false;
   private hudRefs: Record<string, HTMLElement> = {};
   private hudBuilt = false;
@@ -270,12 +284,15 @@ export class UI {
   private lastDeathView: DeathView | null = null;
   private lastWinView: WinView | null = null;
 
-  constructor(root: HTMLElement, getSave: () => SaveData, actions: UIActions) {
+  constructor(root: HTMLElement, getSave: () => SaveData, actions: UIActions, private readonly controls: ControlPreferences, private readonly getSettingsSave: () => SaveData) {
     this.root = root;
     this.getSave = getSave;
     this.actions = actions;
+    this.touchFireSources = new TouchFireSources((on) => this.actions.touchFire(on));
+    try { this.dragToFire = loadDragToFire(window.localStorage); } catch { /* Use the default. */ }
     this.root.innerHTML = `
       <div class="screen menu-screen" data-screen="menu"></div>
+      <div class="screen" data-screen="settings"></div>
       <div class="screen" data-screen="levels"></div>
       <div class="screen" data-screen="roster"></div>
       <div class="screen shop-screen" data-screen="shop"></div>
@@ -298,13 +315,15 @@ export class UI {
         </div>
         <div class="touch-aim" id="touch-aim">
           <div class="aim-stick"><i class="aim-knob"></i></div>
-          <span class="aim-hint">Arraste para mirar e atirar</span>
+          <span class="aim-hint">Drag to aim</span>
         </div>
         <div class="touch-actions">
-          <button class="touch-btn t-dash" data-touch="dash" aria-label="Dash">Dash</button>
+          <button class="touch-fire-mode" type="button" aria-pressed="${this.dragToFire}">Drag fire: ${this.dragToFire ? 'on' : 'off'}</button>
+          <button class="touch-btn t-fire cooldown-unknown" data-touch="fire" aria-label="Fire, Unavailable"><span>Fire</span><span class="touch-ammo">0 ammo</span><span class="touch-cooldown">Unavailable</span></button>
+          <button class="touch-btn t-dash" data-touch="dash" aria-label="Dash"><span>Dash</span><span class="touch-cooldown"></span></button>
           <button class="touch-btn t-iai" data-touch="special" aria-label="Iai">Iai</button>
-          <button class="touch-btn t-slash" data-touch="slash" aria-label="Cortar">Cortar</button>
-          <button class="touch-btn t-parry" data-touch="parry" aria-label="Aparar">Aparo</button>
+          <button class="touch-btn t-slash cooldown-unknown" data-touch="slash" aria-label="Slash, Unavailable"><span>Slash</span><span class="touch-cooldown">Unavailable</span></button>
+          <button class="touch-btn t-parry" data-touch="parry" aria-label="Parry"><span>Parry</span><span class="touch-cooldown"></span></button>
           <button class="touch-btn t-fullscreen" data-touch="fullscreen" aria-label="Tela cheia">${ICONS.fullscreen}</button>
         </div>
       </div>
@@ -323,6 +342,7 @@ export class UI {
     this.touchUi = this.root.querySelector('#touch-ui') as HTMLElement;
     this.touchIai = this.root.querySelector('.t-iai') as HTMLElement;
     this.toasts = this.root.querySelector('.toast-wrap') as HTMLElement;
+    applyMotionSetting(this.getSave());
 
     this.bind();
     this.buildHud();
@@ -341,22 +361,35 @@ export class UI {
       if (this.active !== 'hud') return;
       placeCrosshair(this.crosshair, e.clientX, e.clientY);
     });
-    window.addEventListener('pointerdown', (e) => {
-      if (this.active !== 'hud') return;
-      this.crosshair.classList.remove('shoot', 'parry');
-      this.crosshair.classList.add(e.button === 0 ? 'shoot' : 'parry');
-      window.setTimeout(() => this.crosshair.classList.remove('shoot', 'parry'), 150);
-    });
 
     const coarse = window.matchMedia('(pointer: coarse)').matches;
     const touch = coarse || (window.innerWidth < 900 && navigator.maxTouchPoints > 0);
     document.body.classList.toggle('touch', touch);
-    if (touch) this.bindTouch();
+    if (touch) {
+      this.bindTouch();
+      bindTouchLifecycle(window, document, () => this.resetTouch());
+    }
   }
 
-  private handle(action: string, el: HTMLElement): void {
+  showMouseFeedback(action: CombatAction): void {
+    if (this.active !== 'hud') return;
+    this.crosshair.classList.remove('shoot', 'parry');
+    if (action !== 'shoot' && action !== 'parry') return;
+    this.crosshair.classList.add(action);
+    window.setTimeout(() => this.crosshair.classList.remove('shoot', 'parry'), 150);
+  }
+
+  private async handle(action: string, el: HTMLElement): Promise<void> {
     const id = el.dataset.id ?? '';
     switch (action) {
+      case 'settings':
+        this.settingsOrigin = this.active === 'pause' ? 'pause' : 'menu';
+        this.activate('settings');
+        this.cleanupSettings = renderSettings(this.screen('settings'), this.getSettingsSave(), this.controls, () => this.closeSettings());
+        break;
+      case 'settings-back':
+        this.closeSettings();
+        break;
       case 'play':
         this.actions.play();
         break;
@@ -388,7 +421,7 @@ export class UI {
         this.actions.begin();
         break;
       case 'difficulty':
-        if (el.dataset.difficulty === 'easy' || el.dataset.difficulty === 'hard' || el.dataset.difficulty === 'impossible') {
+        if (isDifficulty(el.dataset.difficulty)) {
           this.actions.setDifficulty(el.dataset.difficulty);
         }
         break;
@@ -426,22 +459,82 @@ export class UI {
         }
         break;
       case 'confirm-item': {
-        if (this.actions.buyItem(id)) {
+        const quote = this.itemQuote;
+        if (!quote || quote.item !== id || !this.modal.contains(el) || !this.modal.classList.contains('active')) break;
+        if ((el as HTMLButtonElement).disabled) break;
+        (el as HTMLButtonElement).disabled = true;
+        if (await this.actions.buyItem(id, quote)) {
           this.closeModal();
-          this.toast('Item desbloqueado', true);
+          this.toast('Item unlocked', true);
           this.refreshCurrent();
         }
+        (el as HTMLButtonElement).disabled = false;
         break;
       }
       case 'go-packs':
+        if (!paymentsAvailable()) break;
         this.closeModal();
         this.showShop('moedas');
         break;
       case 'buy-pack':
+        if (!paymentsAvailable()) break;
         this.openCheckout(id);
         break;
       case 'confirm-pack':
+        if (!paymentsAvailable()) break;
         void this.confirmCheckout();
+        break;
+      case 'restore-payments':
+        if (!paymentsAvailable()) break;
+        this.modal.innerHTML = `<div class="modal-panel">
+          <h3>Restore purchases</h3>
+          <p class="m-desc">Paste your private recovery key. Anyone with this key can use your paid wallet. Never share it with support.</p>
+          <label>Recovery key <input id="payment-recovery" type="password" autocomplete="off" maxlength="64" spellcheck="false"></label>
+          <button class="btn wide" data-action="restore-payments-confirm">Restore</button>
+          <button class="btn ghost wide" data-action="close-modal">Cancel</button>
+        </div>`;
+        this.modal.classList.add('active');
+        break;
+      case 'restore-payments-confirm': {
+        if (!paymentsAvailable()) break;
+        const input = this.modal.querySelector<HTMLInputElement>('#payment-recovery');
+        if (!input) break;
+        const candidate = input.value.trim();
+        try {
+          await restorePayments(candidate);
+          this.finishRestore();
+        } catch (error) {
+          if (error instanceof RecoveryKeyReplacementError) {
+            // A different key is saved here: require an explicit backup confirmation first.
+            this.pendingRestoreKey = candidate;
+            this.showReplacementStep();
+          } else {
+            this.toast('Unable to restore purchases. Check the key and retry.', true);
+          }
+        }
+        break;
+      }
+      case 'restore-payments-replace': {
+        if (!paymentsAvailable()) break;
+        const checkbox = this.modal.querySelector<HTMLInputElement>('#payment-replace-backup');
+        const candidate = this.pendingRestoreKey;
+        if (!checkbox?.checked || !candidate) {
+          this.toast('Save your current recovery key and confirm before replacing it.', true);
+          break;
+        }
+        try {
+          await restorePayments(candidate, { replaceExisting: true });
+          this.finishRestore();
+        } catch { this.toast('Unable to restore purchases. Check the key and retry.', true); }
+        break;
+      }
+      case 'refresh-payments':
+        if (!paymentsAvailable()) break;
+        try {
+          await syncPayments();
+          this.refreshCurrent();
+          this.toast('Purchases refreshed.', true);
+        } catch { this.toast('Payment service is unavailable.', true); }
         break;
       case 'method': {
         const buttons = this.modal.querySelectorAll('.method');
@@ -471,16 +564,36 @@ export class UI {
     }
   }
 
-  private resetTouch(): void {
+  resetTouch(): void {
     this.actions.touchMove(0, 0);
+    this.touchFireSources.reset();
     this.actions.touchFire(false);
+    this.actions.touchAim(0, 0, false);
     this.touchMoveId = -1;
     this.touchAimId = -1;
+    this.touchFireId = -1;
     this.root.querySelectorAll('.touch-stick, .touch-aim').forEach((el) => el.classList.remove('active', 'aiming'));
     this.root.querySelectorAll('.touch-btn').forEach((el) => el.classList.remove('pressed'));
+    const knob = this.root.querySelector<HTMLElement>('.stick-knob');
+    if (knob) knob.style.transform = 'translate(0px, 0px)';
   }
 
   private bindTouch(): void {
+    const mode = this.root.querySelector<HTMLButtonElement>('.touch-fire-mode')!;
+    const hint = this.root.querySelector<HTMLElement>('.aim-hint')!;
+    const syncMode = () => {
+      mode.setAttribute('aria-pressed', String(this.dragToFire));
+      mode.textContent = `Drag fire: ${this.dragToFire ? 'on' : 'off'}`;
+      hint.textContent = this.dragToFire ? 'Drag to aim and fire' : 'Drag to aim';
+    };
+    syncMode();
+    mode.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.dragToFire = !this.dragToFire;
+      try { saveDragToFire(window.localStorage, this.dragToFire); } catch { /* Keep the session preference. */ }
+      this.touchFireSources.set('aim', this.dragToFire && this.touchAimId !== -1);
+      syncMode();
+    });
     const stick = this.root.querySelector('#touch-stick') as HTMLElement;
     const knob = this.root.querySelector('.stick-knob') as HTMLElement;
     if (stick && knob) {
@@ -559,8 +672,8 @@ export class UI {
           dx /= len;
           dy /= len;
         }
-        this.actions.touchAim(dx, dy, true);
-        this.actions.touchFire(true);
+        this.actions.touchAim(dx, dy, false);
+        this.touchFireSources.set('aim', this.dragToFire);
       });
       aim.addEventListener('pointermove', (e) => {
         if (e.pointerId !== this.touchAimId) return;
@@ -569,17 +682,19 @@ export class UI {
         moveRing(dx, dy);
         if (Math.hypot(dx, dy) > 7) {
           const len = Math.hypot(dx, dy);
-          this.actions.touchAim(dx / len, dy / len, true);
+          this.actions.touchAim(dx / len, dy / len, false);
         }
       });
       const end = (e: PointerEvent) => {
         if (e.pointerId !== this.touchAimId) return;
         this.touchAimId = -1;
         aim.classList.remove('aiming');
-        this.actions.touchFire(false);
+        this.touchFireSources.set('aim', false);
+        this.actions.touchAim(0, 0, false);
       };
       aim.addEventListener('pointerup', end);
       aim.addEventListener('pointercancel', end);
+      aim.addEventListener('lostpointercapture', end);
     }
 
     this.root.querySelectorAll<HTMLElement>('.touch-btn').forEach((btn) => {
@@ -590,10 +705,13 @@ export class UI {
         else if (action === 'dash') this.actions.touchDash();
         else if (action === 'special') this.actions.touchSpecial();
         else if (action === 'fullscreen') this.actions.fullscreen();
+        else if (action === 'fire') this.touchFireSources.set('button', true);
       };
       btn.addEventListener('pointerdown', (e) => {
+        if (action === 'fire' && this.touchFireId !== -1) return;
         e.preventDefault();
         e.stopPropagation();
+        if (action === 'fire') this.touchFireId = e.pointerId;
         btn.classList.add('pressed');
         btn.setPointerCapture(e.pointerId);
         try {
@@ -603,14 +721,21 @@ export class UI {
         }
         fire();
       });
-      const release = () => btn.classList.remove('pressed');
+      const release = (e: PointerEvent) => {
+        if (action === 'fire') {
+          if (e.pointerId !== this.touchFireId) return;
+          this.touchFireId = -1;
+          this.touchFireSources.set('button', false);
+        }
+        btn.classList.remove('pressed');
+      };
       btn.addEventListener('pointerup', release);
       btn.addEventListener('pointercancel', release);
-      btn.addEventListener('pointerleave', release);
+      btn.addEventListener('lostpointercapture', release);
     });
   }
 
-  private refreshCurrent(): void {
+  refreshCurrent(): void {
     if (this.active === 'shop') this.showShop(this.tab);
     else if (this.active === 'roster') this.showRoster();
     else if (this.active === 'levels') this.showLevels();
@@ -626,6 +751,7 @@ export class UI {
     this.active = name;
     this.root.querySelectorAll('.screen').forEach((s) => s.classList.remove('active'));
     const target = this.screen(name);
+    if (target) updateBindingHints(target, this.getSave().accessibility.keys, this.controls.mouse);
     if (target) target.classList.add('active');
     document.body.classList.toggle('playing', name === 'hud');
     this.crosshair.classList.toggle('active', name === 'hud');
@@ -676,6 +802,7 @@ export class UI {
           <button class="btn ghost" data-action="online">Duelo online <span class="beta">beta</span></button>
           <button class="btn ghost" data-action="levels">Campanha</button>
           <button class="btn ghost" data-action="roster">Personagens</button>
+          <button class="btn ghost" data-action="settings">Controls</button>
         </nav>
         <div class="next-line">
           <span class="next-chip">Fase ${String(next.id).padStart(2, '0')}</span>
@@ -685,12 +812,12 @@ export class UI {
       </main>
       <footer class="menu-footer">
         <div class="controls-mini">
-          <span class="hint-row"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> mover</span>
-          <span class="hint-row"><kbd>clique</kbd> atirar</span>
-          <span class="hint-row"><kbd>F</kbd> cortar</span>
-          <span class="hint-row"><kbd>dir.</kbd> aparar</span>
-          <span class="hint-row"><kbd>shift</kbd> dash</span>
-          <span class="hint-row"><kbd>R</kbd> iai</span>
+          <span class="hint-row"><kbd data-binding="move"></kbd> Move</span>
+          <span class="hint-row"><kbd data-binding="shoot"></kbd> Shoot</span>
+          <span class="hint-row"><kbd data-binding="slash"></kbd> Slash</span>
+          <span class="hint-row"><kbd data-binding="parry"></kbd> Parry</span>
+          <span class="hint-row"><kbd data-binding="dash"></kbd> Dash</span>
+          <span class="hint-row"><kbd data-binding="special"></kbd> Special</span>
         </div>
         <div class="meta">Uma campanha em três atos</div>
       </footer>
@@ -752,12 +879,12 @@ export class UI {
         <div class="levels-side">
           <p class="side-note">As 3 estrelas dependem do tempo: complete dentro do par, sem correr. Morrer não apaga seu melhor tempo.</p>
           <div class="controls-mini">
-            <span class="hint-row"><kbd>WASD</kbd> mover</span>
-            <span class="hint-row"><kbd>clique</kbd> atirar</span>
-            <span class="hint-row"><kbd>F</kbd> cortar</span>
-            <span class="hint-row"><kbd>dir.</kbd> aparar</span>
-            <span class="hint-row"><kbd>shift</kbd> dash</span>
-            <span class="hint-row"><kbd>R</kbd> iai</span>
+            <span class="hint-row"><kbd data-binding="move"></kbd> Move</span>
+            <span class="hint-row"><kbd data-binding="shoot"></kbd> Shoot</span>
+            <span class="hint-row"><kbd data-binding="slash"></kbd> Slash</span>
+            <span class="hint-row"><kbd data-binding="parry"></kbd> Parry</span>
+            <span class="hint-row"><kbd data-binding="dash"></kbd> Dash</span>
+            <span class="hint-row"><kbd data-binding="special"></kbd> Special</span>
           </div>
         </div>
       </div>
@@ -781,10 +908,6 @@ export class UI {
       } else if (owned) {
         action = 'equip';
         label = 'Equipar';
-      } else if (skin.price === 0) {
-        action = 'buy-pack';
-        target = 'pack-founder';
-        label = 'Founder Pack';
       }
       return `<article class="shop-card char-card ${equipped ? 'equipped' : ''}">
         ${skin.tag ? `<span class="tag ${skin.tag === 'FOUNDER' ? 'gold' : 'hot'}">${skin.tag}</span>` : ''}
@@ -816,13 +939,14 @@ export class UI {
           <p>“O tempo não é seu inimigo. É o seu ritmo.”</p>
           <small>Cinco posturas. Um único instante. Todos desbloqueáveis jogando.</small>
         </div>
-        <div class="shop-note">Perks valem a partir da próxima fase iniciada. Nenhum personagem é exclusivo de dinheiro real — o DAIMYO vem no Founder Pack como bônus cosmético.</div>
+        <div class="shop-note">Perks apply from the next level. Earn coins by playing to unlock characters.</div>
       </div>
     `;
     this.activate('roster');
   }
 
   showShop(tab: ShopTab = 'personagens'): void {
+    if (tab === 'moedas' && !paymentsAvailable()) tab = 'personagens';
     this.tab = tab;
     const save = this.getSave();
     const tabs: { id: ShopTab; label: string }[] = [
@@ -830,7 +954,7 @@ export class UI {
       { id: 'temas', label: 'Temas' },
       { id: 'rastros', label: 'Rastros' },
       { id: 'melhorias', label: 'Melhorias' },
-      { id: 'moedas', label: 'Moedas' },
+      ...(paymentsAvailable() ? [{ id: 'moedas' as ShopTab, label: 'Coins' }] : []),
     ];
     const tabHtml = tabs
       .map(
@@ -853,7 +977,10 @@ export class UI {
           </div>
         </div>
         <div class="shop-grid">${PACKS.map((p) => this.packCard(p)).join('')}</div>
-        <p class="shop-note"><b>Checkout de demonstração.</b> Nenhum valor é cobrado neste protótipo. Em produção, o botão abre um checkout hospedado (Stripe/Paddle) e a liberação é verificada por webhook — o cliente nunca decide sozinho que pagou.</p>`;
+        <p class="shop-note"><b>Stripe hosted checkout.</b> Paid coins are stored on the server and kept separate from earned coins. An item must be covered by either balance; balances cannot be combined. Revives use earned coins only. Save your recovery key before checkout.</p>
+        <p class="shop-note">Paid balance: ${fmtCoins(paidWallet().balance)}${paidWallet().review ? ' · Account requires support review' : ''}</p>
+        <button class="btn ghost sm" data-action="restore-payments">Restore purchases</button>
+        <button class="btn ghost sm" data-action="refresh-payments">Refresh purchases</button>`;
     } else {
       const items = tab === 'personagens' ? SKINS : tab === 'temas' ? THEMES : tab === 'rastros' ? TRAILS : UPGRADES;
       content = `<div class="shop-grid">${items.map((item) => this.itemCard(item)).join('')}</div>
@@ -908,10 +1035,6 @@ export class UI {
         action = 'equip';
         label = 'Equipar';
       }
-    } else if (item.price === 0) {
-      action = 'buy-pack';
-      target = 'pack-founder';
-      label = 'Founder Pack';
     }
     const perk =
       item.type === 'skin'
@@ -970,12 +1093,12 @@ export class UI {
         </div>
         <div class="brief-char"><span>Personagem</span><b>${info.character.name}</b><em>${info.character.perkDesc}</em></div>
         <div class="brief-controls">
-          <span class="hint-row"><kbd>WASD</kbd> mover = tempo anda</span>
-          <span class="hint-row"><kbd>clique</kbd> atirar</span>
-          <span class="hint-row"><kbd>F</kbd> cortar</span>
-          <span class="hint-row"><kbd>dir.</kbd> aparar</span>
-          <span class="hint-row"><kbd>shift</kbd> dash</span>
-          <span class="hint-row"><kbd>R</kbd> iai</span>
+          <span class="hint-row"><kbd data-binding="move"></kbd> Move = time moves</span>
+          <span class="hint-row"><kbd data-binding="shoot"></kbd> Shoot</span>
+          <span class="hint-row"><kbd data-binding="slash"></kbd> Slash</span>
+          <span class="hint-row"><kbd data-binding="parry"></kbd> Parry</span>
+          <span class="hint-row"><kbd data-binding="dash"></kbd> Dash</span>
+          <span class="hint-row"><kbd data-binding="special"></kbd> Special</span>
         </div>
         <div class="brief-touch">
           <span><b>Mover</b> joystick esquerdo</span>
@@ -1005,17 +1128,23 @@ export class UI {
             <div class="unarmed-tag js-unarmed" hidden>Sem balas · use a katana</div>
           </div>
           <div class="abilities">
-            <div class="ability"><span class="ab-key">Shift</span><span class="ab-name">Dash</span><div class="ab-bar"><i class="js-dash"></i></div></div>
-            <div class="ability"><span class="ab-key">Dir.</span><span class="ab-name">Aparo</span><div class="ab-bar"><i class="js-parry"></i></div></div>
+            <div class="ability"><span class="ab-key" data-binding="dash"></span><span class="ab-name">Dash</span><div class="ab-bar"><i class="js-dash"></i></div></div>
+            <div class="ability"><span class="ab-key" data-binding="parry"></span><span class="ab-name">Aparo</span><div class="ab-bar"><i class="js-parry"></i></div></div>
           </div>
           <div class="focus-meter js-focusbox">
-            <div class="focus-head"><span class="focus-key">R</span><span class="focus-label js-focuslabel">Iai</span><span class="focus-pct js-focuspct">0</span></div>
+            <div class="focus-head"><span class="focus-key" data-binding="special"></span><span class="focus-label js-focuslabel">Iai</span><span class="focus-pct js-focuspct">0</span></div>
             <div class="focus-track"><i class="js-focus"></i></div>
           </div>
         </div>
-        <div class="hud-objective">
-          <span class="obj-label js-act">Ato I</span>
-          <span class="obj-main"><span class="js-objective">Onda 1/3</span> · <b class="js-enemies">4</b> restantes</span>
+        <div class="hud-center">
+          <div class="hud-objective">
+            <span class="obj-label js-act">Ato I</span>
+            <span class="obj-main"><span class="js-objective">Onda 1/3</span> · <b class="js-enemies">4</b> restantes</span>
+          </div>
+          <div class="boss-bar js-boss" hidden>
+            <div class="boss-head"><span class="boss-name js-bossname">O RELOJOEIRO</span><span class="boss-hp js-bosshp">14 / 14</span></div>
+            <div class="boss-track"><i class="js-bossfill"></i></div>
+          </div>
         </div>
         <div class="boss-bar js-boss" hidden>
           <div class="boss-head"><span class="boss-name js-bossname">O RELOJOEIRO</span><span class="boss-hp js-bosshp">14 / 14</span></div>
@@ -1039,11 +1168,11 @@ export class UI {
             <span class="radar-n">N</span>
           </div>
           <div class="hud-hints">
-            <span class="hint-row"><kbd>WASD</kbd> mover</span>
-            <span class="hint-row"><kbd>clique</kbd> atirar</span>
-            <span class="hint-row"><kbd>F</kbd> cortar</span>
-            <span class="hint-row"><kbd>dir.</kbd> aparar</span>
-            <span class="hint-row"><kbd>shift</kbd> dash</span>
+            <span class="hint-row"><kbd data-binding="move"></kbd> Move</span>
+            <span class="hint-row"><kbd data-binding="shoot"></kbd> Shoot</span>
+            <span class="hint-row"><kbd data-binding="slash"></kbd> Slash</span>
+            <span class="hint-row"><kbd data-binding="parry"></kbd> Parry</span>
+            <span class="hint-row"><kbd data-binding="dash"></kbd> Dash</span>
           </div>
         </div>
       </div>
@@ -1083,7 +1212,16 @@ export class UI {
   showHUD(): void {
     if (!this.hudBuilt) this.buildHud();
     this.activate('hud');
+    this.clearTouchHud();
     this.lastHudKey = '';
+  }
+
+  clearTouchHud(): void {
+    renderTouchHud(this.root, emptyTouchHud());
+  }
+
+  updateDuelTouchHud(snapshot: DuelSnapshot, localId: string): void {
+    renderTouchHud(this.root, duelTouchHud(snapshot, localId));
   }
 
   updateHud(hud: HudState): void {
@@ -1122,6 +1260,7 @@ export class UI {
     this.hudRefs.time.textContent = fmtTime(hud.time);
     this.hudRefs.dash.style.width = `${Math.round(Math.max(0, Math.min(1, hud.dash)) * 100)}%`;
     this.hudRefs.parry.style.width = `${Math.round(Math.max(0, Math.min(1, hud.parry)) * 100)}%`;
+    renderTouchHud(this.root, hud);
     const focus = Math.max(0, Math.min(100, hud.focus));
     this.hudRefs.focus.style.width = `${Math.round(focus)}%`;
     this.hudRefs.focusBox.classList.toggle('ready', focus >= 100);
@@ -1245,9 +1384,16 @@ export class UI {
         <div class="row"><button class="btn ghost" data-action="restart">Recomeçar</button><button class="btn ghost" data-action="quit">Sair</button></div>
         <button class="btn ghost sm wide" data-action="mute">${save.muted ? 'Som desligado' : 'Som ligado'}</button>
         <button class="btn ghost sm wide" data-action="economy" aria-pressed="${save.economy}" title="Desenha a 30 quadros por segundo: menos uso de CPU e bateria">${save.economy ? 'Economia de energia ligada · 30 fps' : 'Economia de energia desligada · 60 fps'}</button>
+        <button class="btn ghost sm wide" data-action="settings">Controls</button>
       </div>
     </div>`;
     this.activate('pause');
+  }
+
+  closeSettings(): void {
+    this.cleanupSettings?.(); this.cleanupSettings = null;
+    if (this.settingsOrigin === 'pause') this.showPause(); else this.showMenu();
+    this.screen(this.settingsOrigin).querySelector<HTMLElement>('[data-action="settings"]')?.focus();
   }
 
   showDeath(view: DeathView): void {
@@ -1319,14 +1465,12 @@ export class UI {
   openItemModal(id: string): void {
     const item = findItem(id);
     if (!item) return;
-    if (item.type === 'skin' && item.price === 0 && !this.getSave().owned.includes(id)) {
-      this.showShop('moedas');
-      this.toast('Exclusivo do Founder Pack', true);
-      return;
-    }
     const save = this.getSave();
     const missing = Math.max(0, item.price - save.coins);
-    const affordable = missing === 0;
+    const source = purchaseSource(item.price, save.coins, paidWallet(), paymentsAvailable(), item.id !== 'skin-daimyo');
+    const balance = source === 'paid' ? paidWallet().balance : save.coins;
+    this.itemQuote = source ? { item: item.id, source, price: item.price, balance } : null;
+    const remaining = balance - item.price;
     this.modal.innerHTML = `<div class="modal-panel">
       <div class="modal-head">
         <span class="modal-kicker">Desbloquear item</span>
@@ -1337,92 +1481,118 @@ export class UI {
       <p class="m-desc">${item.type === 'skin' ? `<b>${item.perkName}</b> · ${item.perkDesc}<br>` : ''}${item.desc}</p>
       <div class="checkout-line"><span class="k">Preço</span><span class="v">${coin}${fmtCoins(item.price)}</span></div>
       ${
-        affordable
-          ? `<div class="coin-big" style="justify-content:flex-start"><span class="k" style="font-family:var(--mono);font-size:9px;letter-spacing:.14em;opacity:.55">Saldo após</span><span class="n" style="font-size:22px">${fmtCoins(save.coins - item.price)}</span></div><button class="btn wide" data-action="confirm-item" data-id="${item.id}">Confirmar compra</button>`
-          : `<div class="demo-note">Saldo insuficiente · faltam ${fmtCoins(missing)} moedas</div><button class="btn gold wide" data-action="go-packs">Ver pacotes de moedas</button>`
+        source
+          ? `<div class="coin-big" style="justify-content:flex-start"><span class="k" style="font-family:var(--mono);font-size:9px;letter-spacing:.14em;opacity:.55">${source === 'paid' ? 'Paid' : 'Earned'} coins after</span><span class="n" style="font-size:22px">${fmtCoins(remaining)}</span></div><button class="btn wide" data-action="confirm-item" data-source="${source}" data-id="${item.id}">Confirm with ${source} coins</button>`
+          : `<div class="demo-note">Not enough coins · ${fmtCoins(missing)} more needed. Complete levels to earn coins.</div>${paymentsAvailable() ? '<button class="btn gold wide" data-action="go-packs">View coin packs</button>' : ''}`
       }
       <button class="btn ghost sm wide" style="margin-top:8px" data-action="close-modal">Cancelar</button>
     </div>`;
     this.modal.classList.add('active');
   }
 
-  openCheckout(packId: string): void {
+  async openCheckout(packId: string): Promise<void> {
+    if (!paymentsAvailable()) return;
     const pack = findPack(packId);
     if (!pack) return;
+    let configuration: { enabled?: boolean; live?: boolean } = {};
+    try {
+      const response = await fetch('/api/payments/config', { signal: AbortSignal.timeout(5000) });
+      if (response.ok) configuration = await response.json();
+    } catch { /* Disabled until the server confirms availability. */ }
+    if (!configuration.enabled) {
+      this.toast('Payments are not available yet. No charge has been made.', true);
+      return;
+    }
+    let key: string;
+    try { key = recoveryKey(); }
+    catch {
+      this.toast('Enable browser storage before purchasing so your recovery key can be saved.', true);
+      return;
+    }
     this.currentPackId = packId;
     this.afterModalRefresh = false;
     this.modal.innerHTML = `<div class="modal-panel">
       <div class="modal-head">
-        <span class="modal-kicker">Checkout · loja de moedas</span>
-        <button class="modal-close" data-action="close-modal" aria-label="Fechar">×</button>
+        <span class="modal-kicker">${configuration.live ? 'Live checkout' : 'Test checkout · no real charge'}</span>
+        <button class="modal-close" data-action="close-modal" aria-label="Close">×</button>
       </div>
       <div class="modal-preview">${packPreview(pack)}</div>
       <h3>${pack.name}</h3>
       <div class="coin-big"><span class="coin-glyph"></span><span class="n">${fmtCoins(pack.coins)}</span>${pack.bonus ? `<span class="bonus">${pack.bonus}</span>` : ''}</div>
-      <p class="m-desc">${pack.desc}${pack.includes ? `<br><br><b>Inclui:</b> ${pack.includes.map((i) => findItem(i)?.name ?? i).join(' + ')}` : ''}</p>
+      <p class="m-desc">${pack.coins} paid coins${pack.includes ? `<br><b>Includes:</b> ${pack.includes.map((i) => findItem(i)?.name ?? i).join(' + ')}` : ''}</p>
       <div class="checkout-line"><span class="k">Total</span><span class="v">${formatBRL(pack.priceCents)}</span></div>
-      <div class="method-row">
-        <button class="method active" data-action="method">PIX</button>
-        <button class="method" data-action="method">Cartão</button>
-      </div>
-      <div class="demo-note">AMBIENTE DE DEMONSTRAÇÃO. Nenhum valor será cobrado. Para produção: checkout hospedado + webhook de verificação.</div>
+      <p class="m-desc">Available payment methods are shown by Stripe. Coins are credited only after server confirmation. Save this key to recover your wallet on another device.</p>
+      <label>Private recovery key <input type="text" readonly value="${key}" autocomplete="off" spellcheck="false" style="width:100%"></label>
+      <label><input type="checkbox" id="payment-key-saved"> I saved my recovery key securely.</label>
       <div class="modal-actions">
-        <button class="btn wide" data-action="confirm-pack" data-id="${pack.id}">Pagar ${formatBRL(pack.priceCents)}</button>
-        <button class="btn ghost sm wide" data-action="close-modal">Agora não</button>
+        <button class="btn wide" data-action="confirm-pack" data-id="${pack.id}">Continue to Stripe · ${formatBRL(pack.priceCents)}</button>
+        <button class="btn ghost sm wide" data-action="close-modal">Not now</button>
       </div>
     </div>`;
     this.modal.classList.add('active');
   }
 
   private async confirmCheckout(): Promise<void> {
+    if (!paymentsAvailable()) return;
     if (!this.currentPackId) return;
+    if (!this.modal.querySelector<HTMLInputElement>('#payment-key-saved')?.checked) {
+      this.toast('Save your recovery key before continuing.', true);
+      return;
+    }
     const pack = findPack(this.currentPackId);
     if (!pack) return;
     const payBtn = this.modal.querySelector('[data-action="confirm-pack"]') as HTMLButtonElement | null;
     if (payBtn) {
       payBtn.disabled = true;
-      payBtn.innerHTML = '<span class="spinner"></span> PROCESSANDO…';
+      payBtn.innerHTML = '<span class="spinner"></span> Processing…';
     }
     const result = await this.actions.confirmPack(pack.id);
     if (!result.ok) {
       this.modal.innerHTML = `<div class="modal-panel">
         <div class="modal-head"><span class="modal-kicker">CHECKOUT</span><button class="modal-close" data-action="close-modal">×</button></div>
-        <h3>Algo falhou.</h3>
-        <p class="m-desc">${result.error ?? 'Não foi possível concluir. Tente de novo.'}</p>
-        <button class="btn wide" data-action="buy-pack" data-id="${pack.id}">Tentar de novo</button>
-        <button class="btn ghost sm wide" style="margin-top:8px" data-action="close-modal">Cancelar</button>
+        <h3>Checkout unavailable.</h3>
+        <p class="m-desc">No payment has been confirmed. Please retry later.</p>
+        <button class="btn wide" data-action="buy-pack" data-id="${pack.id}">Retry</button>
+        <button class="btn ghost sm wide" style="margin-top:8px" data-action="close-modal">Cancel</button>
       </div>`;
       return;
     }
     if (result.pending) {
       this.modal.innerHTML = `<div class="modal-panel">
-        <div class="modal-head"><span class="modal-kicker">CHECKOUT EXTERNO</span><button class="modal-close" data-action="close-modal">×</button></div>
-        <h3>Finalize em outra aba.</h3>
-        <p class="m-desc">O checkout foi aberto. Assim que o pagamento for confirmado, as moedas serão creditadas após a verificação do servidor. Neste protótipo, o fluxo externo é apenas ilustrativo.</p>
-        <button class="btn wide" data-action="close-modal">Entendi</button>
+        <div class="modal-head"><span class="modal-kicker">STRIPE CHECKOUT</span><button class="modal-close" data-action="close-modal">×</button></div>
+        <h3>Continue on Stripe.</h3>
+        <p class="m-desc">Paid coins appear after server confirmation. Use Refresh purchases if the payment is still pending after returning.</p>
+        <button class="btn wide" data-action="close-modal">Close</button>
       </div>`;
       return;
     }
-    const save = this.getSave();
-    this.setCoins(save.coins);
-    this.afterModalRefresh = true;
-    this.toast(`Compra aprovada · +${fmtCoins(pack.coins)} moedas`, true);
-    const items = pack.includes?.map((i) => findItem(i)?.name).filter(Boolean).join(' · ');
+  }
+
+  private finishRestore(): void {
+    this.pendingRestoreKey = null;
+    this.closeModal();
+    this.refreshCurrent();
+    this.toast('Paid wallet restored.', true);
+  }
+
+  /** In-modal replacement step: shows the saved key so the player can back it up first. */
+  private showReplacementStep(): void {
+    const current = savedRecoveryKey() ?? '';
     this.modal.innerHTML = `<div class="modal-panel">
-      <div class="checkout-success show">
-        <div class="success-mark">${ICONS.check}</div>
-        <div class="modal-kicker">Pagamento aprovado</div>
-        <h3>Bem-vindo,<br>ronin.</h3>
-        <div class="coin-big"><span class="coin-glyph"></span><span class="n">+${fmtCoins(pack.coins)}</span></div>
-        ${items ? `<p class="m-desc"><b>Incluído:</b> ${items}</p>` : ''}
-        <p class="m-desc">Saldo atual: ${fmtCoins(save.coins)} moedas${pack.bonus ? ` · bônus ${pack.bonus}` : ''}.<br>Obrigado por apoiar o protótipo.</p>
-        <button class="btn wide" data-action="close-modal">Continuar</button>
-      </div>
+      <div class="modal-head"><span class="modal-kicker">Replace recovery key</span><button class="modal-close" data-action="close-modal" aria-label="Close">×</button></div>
+      <h3>Replace the key in this browser?</h3>
+      <p class="m-desc">This browser already has a different recovery key. After replacing it, the key below will no longer open this browser's paid wallet. Save it before continuing.</p>
+      <label>Current recovery key <input type="text" readonly value="${current}" autocomplete="off" spellcheck="false" style="width:100%"></label>
+      <label><input type="checkbox" id="payment-replace-backup"> I saved my current recovery key securely.</label>
+      <button class="btn wide" data-action="restore-payments-replace">Replace and restore</button>
+      <button class="btn ghost sm wide" data-action="close-modal">Cancel</button>
     </div>`;
-    audioFeedback();
+    this.modal.classList.add('active');
   }
 
   closeModal(): void {
+    this.itemQuote = null;
+    this.pendingRestoreKey = null;
     this.modal.classList.remove('active');
     this.modal.innerHTML = '';
     if (this.afterModalRefresh) {
@@ -1508,10 +1678,4 @@ export class UI {
 
 function toSentenceAct(name: string): string {
   return name.replace(/^ATO\s+([IVX]+)$/i, 'Ato $1');
-}
-
-let audioCtxFeedback = false;
-function audioFeedback(): void {
-  if (audioCtxFeedback) return;
-  audioCtxFeedback = true;
 }

@@ -13,7 +13,40 @@
 | DNS | `A movestop.wired.rs -> 163.176.60.23`, **proxied** (Cloudflare) |
 
 O app é um único processo Bun: serve o `dist/` estático e o WebSocket `/ws` na mesma porta.
-Salas são em memória; reiniciar o container encerra partidas em andamento.
+Rooms are in memory and cannot migrate to a replacement process. Graceful shutdown
+allows existing matches up to 25 seconds to finish; a forced stop can interrupt them.
+
+### Drain and proxy behavior
+
+On SIGTERM/SIGINT the old process reports `/healthz` as 503, rejects new WebSocket
+upgrades with 503 and `Retry-After: 5`, and tells existing waiting clients to
+reconnect. After the first retry begins, quick-match clients retry locally for
+at most 60 continuous seconds, including any subsequent waiting, with jittered
+backoff and cancellation. Normal initial waiting before a retry is not timed.
+Private room requests and active matches are not
+automatically retried. Existing matched sockets continue until their room closes
+or the 25-second deadline expires; remaining rooms then close without a
+fabricated result. A graceful socket stop allows up to 500 ms for pending close
+frames, but delivery is not guaranteed. There is no persistent queue or room migration.
+
+The Coolify application setting `stop_grace_period` was saved as 40 seconds and
+verified through its supported API field. Previous deployment logs showed a
+30-second stop timeout; the next deployment must verify that Coolify actually
+uses 40 seconds. The first rollout replaces the older process, which does not
+implement drain, so it can verify startup and the effective stop command but
+not graceful draining. A subsequent controlled replacement of a drain-capable
+process is needed to test active rounds, WebSocket survival and the 25-second
+deadline. Existing WebSocket survival during deployment remains unverified;
+do not promise uninterrupted games.
+
+Traefik
+may stop routing new requests to an unhealthy backend, but existing upgraded
+connections depend on the actual proxy and deployment configuration. Whether
+Coolify overlaps containers and preserves those connections has not been
+verified. A new process starts with no rooms; do not run multiple independently
+routed replicas as a substitute for shared room routing. Plan deploys for low
+activity and verify behavior in a controlled environment before promising
+uninterrupted games.
 
 ## CI/CD (instabox)
 

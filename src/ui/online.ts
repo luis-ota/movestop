@@ -1,10 +1,26 @@
 import {
   DUEL_ROUNDS_TO_WIN,
   DUEL_RULES,
-  type DuelRoundState,
   type DuelSnapshot,
 } from '../shared/duel';
 import '../online.css';
+import { DEFAULT_KEYS, type KeyBindings } from '../game/settings';
+import { updateBindingHints } from './binding-hints';
+import type { CombatBindings } from '../game/control-preferences';
+import {
+  bannerView,
+  clampNumber,
+  cleanCode,
+  cleanName,
+  escapeHtml,
+  isStatusLocked,
+  otherSide,
+  resultView,
+  roundStateText,
+  type OnlineStatus,
+} from './online-state';
+
+export type { OnlineStatus } from './online-state';
 
 export interface OnlineActions {
   quickMatch: () => void;
@@ -15,17 +31,7 @@ export interface OnlineActions {
   back: () => void;
 }
 
-export type OnlineStatus =
-  | 'idle'
-  | 'connecting'
-  | 'connected'
-  | 'queued'
-  | 'matched'
-  | 'offline'
-  | 'error';
-
 type OnlineSection = 'lobby' | 'queue' | 'hud' | 'result';
-type Outcome = 'win' | 'loss' | 'draw';
 
 interface HudRefs {
   selfScore: HTMLElement;
@@ -96,64 +102,12 @@ const STATUS_INFO: Record<OnlineStatus, { label: string; detail: string }> = {
   },
 };
 
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (char) => {
-    switch (char) {
-      case '&':
-        return '&amp;';
-      case '<':
-        return '&lt;';
-      case '>':
-        return '&gt;';
-      case '"':
-        return '&quot;';
-      default:
-        return '&#39;';
-    }
-  });
-}
-
-function cleanCode(raw: string): string {
-  return raw.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
-}
-
-function cleanName(raw: string | null | undefined): string {
-  if (typeof raw !== 'string') return '';
-  return raw.replace(/\s+/g, ' ').trim().slice(0, 24);
-}
-
-function clampNumber(value: number, min: number, max: number): number {
-  if (!Number.isFinite(value)) return min;
-  return Math.max(min, Math.min(max, value));
-}
-
 function setText(node: HTMLElement | null, value: string): void {
   if (node && node.textContent !== value) node.textContent = value;
 }
 
 function setClass(node: HTMLElement, name: string, on: boolean): void {
   if (node.classList.contains(name) !== on) node.classList.toggle(name, on);
-}
-
-function roundStateText(state: DuelRoundState, round: number): string {
-  switch (state) {
-    case 'waiting':
-      return 'Aguardando';
-    case 'countdown':
-      return 'Contagem';
-    case 'live':
-      return `Ronda ${Math.max(1, round)}`;
-    case 'roundEnd':
-      return 'Ronda encerrada';
-    case 'matchEnd':
-      return 'Fim';
-    default:
-      return 'Aguardando';
-  }
-}
-
-function otherSide(side: 0 | 1): 0 | 1 {
-  return side === 0 ? 1 : 0;
 }
 
 /**
@@ -204,7 +158,7 @@ export class OnlineUI {
   private lastBannerKey = '';
   private lastWorldKey = '';
 
-  constructor(root: HTMLElement, actions: OnlineActions) {
+  constructor(root: HTMLElement, actions: OnlineActions, private readonly getKeys: () => KeyBindings = () => DEFAULT_KEYS, private readonly getMouse?: () => CombatBindings) {
     this.root = root;
     this.actions = actions;
 
@@ -346,6 +300,7 @@ export class OnlineUI {
 
   showQueue(room: string, players: number): void {
     this.clearCopyTimer();
+    this.queueCopy.disabled = false;
     this.queueCopy.textContent = 'Copiar';
     this.queueCopy.classList.remove('is-copied');
     this.room = typeof room === 'string' ? room.trim() : '';
@@ -369,8 +324,17 @@ export class OnlineUI {
     this.activate('queue', this.queue);
   }
 
+  showRetryQueue(): void {
+    this.showQueue('', 0);
+    this.queueCopy.disabled = true;
+    setText(this.queueWaitTitle, 'Reconnecting');
+    setText(this.queueWaitSuffix, '…');
+    setText(this.query('.online-queue-sub'), 'The server is restarting or unavailable. Waiting to retry matchmaking.');
+  }
+
   showDuel(): void {
     this.ensureHud();
+    updateBindingHints(this.hudSection, this.getKeys(), this.getMouse?.());
     this.resetHud();
     this.activate('hud', this.hudSection);
   }
@@ -438,36 +402,20 @@ export class OnlineUI {
     if (!this.result) return;
     const result = this.result;
 
-    const winnerId = typeof winner === 'string' && winner.trim() ? winner.trim() : null;
-    const outcome: Outcome =
-      winnerId === null ? 'draw' : this.isLocalWinner(winnerId, localId) ? 'win' : 'loss';
-    const titles: Record<Outcome, string> = { win: 'Vitória', loss: 'Derrota', draw: 'Empate' };
-    const seals: Record<Outcome, string> = { win: '勝', loss: '負', draw: '分' };
-    const subtitles: Record<Outcome, string> = {
-      win: 'O servidor confirmou o último golpe.',
-      loss: 'O servidor confirmou o resultado. Nada foi decidido no seu cliente.',
-      draw: 'Nenhum dos lados fechou o duelo.',
-    };
-    const forfeit = reason === 'oponente saiu';
-    const disconnected = reason === 'conexão encerrada';
-    const subtitle = forfeit
-      ? outcome === 'win'
-        ? 'O oponente saiu do duelo.'
-        : 'A partida foi encerrada.'
-      : disconnected
-        ? 'A conexão terminou antes do fim. O placar é o último confirmado.'
-        : subtitles[outcome];
+    const view = resultView({
+      winner,
+      score,
+      side: this.lastLocalSide ?? 0,
+      reason,
+      isLocalWinner: (name) => this.isLocalWinner(name, localId),
+    });
 
-    const side = this.lastLocalSide ?? 0;
-    const you = Math.max(0, Math.round(score[side] ?? 0));
-    const them = Math.max(0, Math.round(score[otherSide(side)] ?? 0));
-
-    result.card.dataset.outcome = outcome;
-    setText(result.seal, disconnected ? '断' : seals[outcome]);
-    setText(result.title, disconnected ? 'Conexão encerrada' : titles[outcome]);
-    setText(result.sub, subtitle);
-    setText(result.self, String(you));
-    setText(result.foe, String(them));
+    result.card.dataset.outcome = view.outcome;
+    setText(result.seal, view.seal);
+    setText(result.title, view.title);
+    setText(result.sub, view.sub);
+    setText(result.self, String(view.self));
+    setText(result.foe, String(view.foe));
 
     this.activate('result', this.resultSection);
     if (!document.body.classList.contains('touch')) {
@@ -488,7 +436,7 @@ export class OnlineUI {
 
     const down = status === 'offline' || status === 'error';
     const connecting = status === 'connecting';
-    const locked = down || connecting || status === 'queued' || status === 'matched';
+    const locked = isStatusLocked(status);
 
     setText(this.quickBtn, down ? 'Tentar de novo' : connecting ? 'Conectando…' : 'Partida rápida');
     this.quickBtn.dataset.mode = down ? 'retry' : 'quick';
@@ -541,13 +489,7 @@ export class OnlineUI {
       const next = cleanCode(this.codeInput.value);
       if (this.codeInput.value !== next) this.codeInput.value = next;
       this.resetJoinError();
-      const locked =
-        this.status === 'offline' ||
-        this.status === 'error' ||
-        this.status === 'connecting' ||
-        this.status === 'queued' ||
-        this.status === 'matched';
-      this.joinBtn.disabled = locked || next.length !== 6;
+      this.joinBtn.disabled = isStatusLocked(this.status) || next.length !== 6;
     });
     this.joinForm.addEventListener('submit', (event) => {
       event.preventDefault();
@@ -651,7 +593,7 @@ export class OnlineUI {
         </div>
       </div>
 
-      <div class="online-hud-panel online-hud-foe">
+      <div class="online-foe-group"><div class="online-hud-panel online-hud-foe">
         <div class="online-hud-heading">
           <span class="online-hud-label">Oponente</span>
           <span class="online-ping" data-ping-box><span class="online-ping-label">ping</span><b data-ping>—</b><span data-ping-note></span></span>
@@ -663,7 +605,7 @@ export class OnlineUI {
             <span class="online-vital-value"><span class="online-heart" data-foe-heart>${HEART}</span><b data-foe-hp>—</b></span>
           </div>
         </div>
-      </div>
+      </div></div>
 
       <div class="online-hud-banner" data-banner hidden>
         <span class="online-banner-kicker" data-banner-kicker></span>
@@ -678,12 +620,12 @@ export class OnlineUI {
           <b data-world-label>Parado</b>
         </span>
         <span class="online-hud-hints" aria-label="Controles no desktop">
-          <span class="online-hint"><b class="online-key">WASD</b> mover</span>
-          <span class="online-hint"><b class="online-key">clique</b> atirar</span>
-          <span class="online-hint"><b class="online-key">F</b> cortar</span>
-          <span class="online-hint"><b class="online-key">E</b> aparar</span>
-          <span class="online-hint"><b class="online-key">Shift</b> dash</span>
-          <span class="online-hint"><b class="online-key">R</b> iai</span>
+          <span class="online-hint"><b class="online-key" data-binding="move"></b> Move</span>
+          <span class="online-hint"><b class="online-key" data-binding="shoot"></b> Shoot</span>
+          <span class="online-hint"><b class="online-key" data-binding="slash"></b> Slash</span>
+          <span class="online-hint"><b class="online-key" data-binding="parry"></b> Parry</span>
+          <span class="online-hint"><b class="online-key" data-binding="dash"></b> Dash</span>
+          <span class="online-hint"><b class="online-key" data-binding="special"></b> Special</span>
         </span>
         <span class="online-hud-touch">Joystick mover · arraste mirar · botões à direita</span>
       </div>
@@ -777,8 +719,8 @@ export class OnlineUI {
     you: number,
     them: number,
   ): void {
-    const state = snapshot.state;
-    if (state !== 'countdown' && state !== 'roundEnd' && state !== 'matchEnd') {
+    const banner = bannerView(snapshot, you, them, (winner) => this.isLocalWinner(winner, localId));
+    if (!banner) {
       if (this.lastBannerKey !== 'hidden') {
         hud.banner.hidden = true;
         this.lastBannerKey = 'hidden';
@@ -786,59 +728,20 @@ export class OnlineUI {
       return;
     }
 
-    const roundWinner = snapshot.lastWinner;
-    const matchWinner = snapshot.matchWinner;
-    const roundTitle = roundWinner
-      ? this.isLocalWinner(roundWinner, localId)
-        ? 'Você venceu'
-        : 'Você caiu'
-      : 'Empate';
-    const matchTitle = matchWinner
-      ? this.isLocalWinner(matchWinner, localId)
-        ? 'Você venceu'
-        : 'Você caiu'
-      : 'Empate';
-
-    let kicker = '';
-    let title = '';
-    let sub = '';
-    let mode = '';
-    let key = '';
-
-    if (state === 'countdown') {
-      mode = 'countdown';
-      kicker = `Ronda ${Math.max(1, snapshot.round)}`;
-      title = String(Math.max(1, Math.ceil(snapshot.stateTimer)));
-      sub = 'Prepare-se';
-      key = `countdown:${snapshot.round}`;
-    } else if (state === 'roundEnd') {
-      mode = 'round-end';
-      kicker = 'Ronda encerrada';
-      title = roundTitle;
-      sub = `Placar ${you} — ${them}`;
-      key = `roundEnd:${roundWinner ?? 'draw'}`;
-    } else {
-      mode = 'match-end';
-      kicker = 'Fim';
-      title = matchTitle;
-      sub = `Placar ${you} — ${them}`;
-      key = `matchEnd:${matchWinner ?? 'draw'}`;
-    }
-
-    if (key !== this.lastBannerKey) {
-      this.lastBannerKey = key;
-      hud.banner.dataset.mode = mode;
+    if (banner.key !== this.lastBannerKey) {
+      this.lastBannerKey = banner.key;
+      hud.banner.dataset.mode = banner.mode;
       hud.banner.hidden = false;
-      setText(hud.bannerKicker, kicker);
-      setText(hud.bannerTitle, title);
-      setText(hud.bannerSub, sub);
+      setText(hud.bannerKicker, banner.kicker);
+      setText(hud.bannerTitle, banner.title);
+      setText(hud.bannerSub, banner.sub);
       return;
     }
 
     // Countdown and the score line change while the banner is up, but the
     // banner element itself is never rebuilt.
-    if (state === 'countdown') setText(hud.bannerTitle, title);
-    else setText(hud.bannerSub, sub);
+    if (snapshot.state === 'countdown') setText(hud.bannerTitle, banner.title);
+    else setText(hud.bannerSub, banner.sub);
   }
 
   private isLocalWinner(winner: string, localId: string): boolean {

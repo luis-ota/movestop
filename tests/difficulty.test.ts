@@ -11,20 +11,43 @@ import {
 } from '../src/game/difficulty';
 
 describe('difficulty', () => {
-  it('expõe os três modos na ordem esperada', () => {
-    expect(DIFFICULTY_ORDER).toEqual(['easy', 'hard', 'impossible']);
+  it('expõe os quatro modos na ordem esperada', () => {
+    expect(DIFFICULTY_ORDER).toEqual(['easy', 'normal', 'hard', 'impossible']);
     expect(DIFFICULTIES.easy.label).toBe('Fácil');
+    expect(DIFFICULTIES.normal.label).toBe('Normal');
     expect(DIFFICULTIES.hard.label).toBe('Difícil');
     expect(DIFFICULTIES.impossible.label).toBe('Impossível');
   });
 
   it('valida e normaliza ids', () => {
     expect(isDifficulty('easy')).toBe(true);
+    expect(isDifficulty('normal')).toBe(true);
     expect(isDifficulty('hard')).toBe(true);
     expect(isDifficulty('impossible')).toBe(true);
-    expect(isDifficulty('normal')).toBe(false);
-    expect(getDifficulty(undefined).id).toBe('hard');
+    expect(isDifficulty('medium')).toBe(false);
+    expect(getDifficulty(undefined).id).toBe('normal');
     expect(getDifficulty('easy').id).toBe('easy');
+    expect(getDifficulty('hard').id).toBe('hard');
+  });
+
+  it('cada valor numérico do Normal fica entre o do Fácil e o do Difícil', () => {
+    const { easy, normal, hard } = DIFFICULTIES;
+    const numericKeys = (Object.keys(normal) as (keyof typeof normal)[]).filter(
+      (key) => typeof normal[key] === 'number',
+    );
+    expect(numericKeys.length).toBeGreaterThan(0);
+    for (const key of numericKeys) {
+      const low = Math.min(easy[key] as number, hard[key] as number);
+      const high = Math.max(easy[key] as number, hard[key] as number);
+      expect(normal[key] as number).toBeGreaterThanOrEqual(low);
+      expect(normal[key] as number).toBeLessThanOrEqual(high);
+    }
+  });
+
+  it('o Normal não muda os booleanos: sem contato, sem desvio', () => {
+    expect(DIFFICULTIES.normal.contactDamage).toBe(false);
+    expect(DIFFICULTIES.normal.enemyDodge).toBe(false);
+    expect(DIFFICULTIES.normal.enemyHpBonus).toBe(DIFFICULTIES.easy.enemyHpBonus);
   });
 
   it('escudo leva dois tiros, ou um corte que ainda usa killEnemy', () => {
@@ -71,19 +94,22 @@ describe('difficulty', () => {
     expect(playerMaxHpFor(1, 'easy')).toBe(2);
     expect(playerMaxHpFor(1, 'hard')).toBe(1);
     expect(playerMaxHpFor(0, 'impossible')).toBe(1);
+    expect(playerMaxHpFor(1, 'normal')).toBe(2);
     expect(startingAmmoFor(6, 'easy')).toBe(8);
+    expect(startingAmmoFor(6, 'normal')).toBe(7);
     expect(startingAmmoFor(6, 'hard')).toBe(6);
     expect(startingAmmoFor(6, 'impossible')).toBe(4);
     expect(startingAmmoFor(2, 'impossible')).toBe(3);
     // unarmed levels stay unarmed on every difficulty (the 3-bullet floor used to arm them)
-    for (const d of ['easy', 'hard', 'impossible'] as const) expect(startingAmmoFor(0, d)).toBe(0);
+    for (const d of ['easy', 'normal', 'hard', 'impossible'] as const) expect(startingAmmoFor(0, d)).toBe(0);
   });
 
   it('aumenta agressividade e resistência do chefe progressivamente', () => {
     expect(DIFFICULTIES.hard.enemyFireMult).toBeLessThan(DIFFICULTIES.easy.enemyFireMult);
     expect(DIFFICULTIES.impossible.enemyFireMult).toBeLessThan(DIFFICULTIES.hard.enemyFireMult);
     expect(DIFFICULTIES.impossible.enemySpeedMult).toBeGreaterThan(DIFFICULTIES.hard.enemySpeedMult);
-    expect(bossHpFor(14, 'easy')).toBeLessThan(bossHpFor(14, 'hard'));
+    expect(bossHpFor(14, 'easy')).toBeLessThan(bossHpFor(14, 'normal'));
+    expect(bossHpFor(14, 'normal')).toBeLessThan(bossHpFor(14, 'hard'));
     expect(bossHpFor(14, 'impossible')).toBeGreaterThan(bossHpFor(14, 'hard'));
   });
 });

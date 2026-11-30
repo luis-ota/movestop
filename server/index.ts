@@ -14,8 +14,10 @@
 import { lstat } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
 import type { Server, ServerWebSocket } from 'bun';
+import { createPaymentService, disabledPayments } from './payments/service';
 
 import { DuelRoom, type ServerPlayer, type SocketData } from './duel-room';
+import { DrainController, DRAIN_MESSAGE, drainHealth, stopAfterSocketClose } from './drain';
 import {
   DUEL_RULES,
   isFinitePair,
@@ -58,6 +60,7 @@ function readBooleanEnv(name: string, fallback: boolean): boolean {
 }
 
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
+const payments = await createPaymentService(process.env);
 const PORT = readIntegerEnv('PORT', 8788, 1, 65_535);
 /** Hard cap from the protocol/deploy budget: never more than 200 rooms. */
 const MAX_ROOMS = readIntegerEnv('MAX_ROOMS', 200, 1, 200);
@@ -184,6 +187,7 @@ function removeRoom(room: DuelRoom): void {
   rooms.delete(room.code);
   privateRooms.delete(room.code);
   log(`room closed rooms=${rooms.size}`);
+  drain.roomClosed();
 }
 
 function createRoom(privateRoom: boolean): DuelRoom | null {
@@ -270,6 +274,10 @@ function isSaneVector(vector: [number, number]): boolean {
  * fresh private room; see docs/ONLINE.md.
  */
 function handleJoin(ws: ServerWebSocket<ConnectionData>, msg: Record<string, unknown>): void {
+  if (drain.draining) {
+    send(ws, DRAIN_MESSAGE);
+    return;
+  }
   if (ws.data.room) {
     sendError(ws, 'ALREADY_IN_ROOM', 'Você já está em uma sala.');
     return;
@@ -528,6 +536,12 @@ function onOpen(ws: ServerWebSocket<ConnectionData>): void {
   ws.data.messageTimes = [];
   ws.data.joinFailures = 0;
   connections.add(ws);
+  // A handshake accepted before the signal may complete after drain starts.
+  if (drain.draining) {
+    send(ws, DRAIN_MESSAGE);
+    ws.close(1012, 'server restarting');
+    return;
+  }
   log(`connection opened connections=${connections.size}`);
 }
 
@@ -690,8 +704,10 @@ function healthResponse(method: string): Response {
     return textResponse('Method Not Allowed', 405, { Allow: 'GET, HEAD' });
   }
 
+  const ok = drainHealth(clientAvailable, drain.draining);
   const body = JSON.stringify({
-    ok: clientAvailable,
+    ok,
+    draining: drain.draining,
     client: clientAvailable ? 'ok' : 'missing',
     uptime: Math.round(process.uptime()),
     rooms: rooms.size,
@@ -705,7 +721,7 @@ function healthResponse(method: string): Response {
     'Cache-Control': 'no-store',
   });
 
-  return new Response(method === 'HEAD' ? null : body, { status: clientAvailable ? 200 : 503, headers });
+  return new Response(method === 'HEAD' ? null : body, { status: ok ? 200 : 503, headers });
 }
 
 // ---------------------------------------------------------------------------
@@ -732,6 +748,10 @@ function handleWebSocket(
       warn('ws upgrade rejected: origin not allowed');
     }
     return textResponse('Forbidden', 403);
+  }
+
+  if (drain.draining) {
+    return textResponse('Server restarting. Please reconnect and try again.', 503, { 'Retry-After': '5' });
   }
 
   const ip = clientIp(req, server, TRUST_PROXY);
@@ -776,6 +796,9 @@ async function fetchHandler(
 
     if (url.pathname === '/ws') return handleWebSocket(req, server);
     if (url.pathname === '/healthz') return healthResponse(req.method);
+    if (url.pathname.startsWith('/api/payments/')) {
+      return payments ? await payments.handle(req, clientIp(req, server, TRUST_PROXY)) : disabledPayments();
+    }
 
     return await serveStatic(req, url);
   } catch (error) {
@@ -848,29 +871,36 @@ const heartbeat = setInterval(() => {
   }
 }, HEARTBEAT_SWEEP_MS);
 
-let shuttingDown = false;
+// Leave headroom for a typical 30-second container stop grace period.
+const drain = new DrainController({
+  timeoutMs: 25_000,
+  activeRooms: () => [...rooms.values()].filter((room) => room.state !== 'waiting').length,
+  notifyWaiting: () => {
+    for (const ws of connections) {
+      if (!ws.data.room || ws.data.room.state === 'waiting') send(ws, DRAIN_MESSAGE);
+    }
+    for (const room of [...rooms.values()]) {
+      if (room.state === 'waiting') room.close();
+    }
+    for (const ws of connections) {
+      if (!ws.data.room) ws.close(1012, 'server restarting');
+    }
+  },
+  finish: (timedOut) => {
+    log(`drain finished timedOut=${timedOut}`);
+    clearInterval(heartbeat);
+    // Close the room first: socket close callbacks must not create forfeits.
+    for (const room of [...rooms.values()]) room.close();
+    for (const ws of connections) ws.close(1012, 'server restarting');
+    // Do not immediately terminate the socket frames just queued above.
+    stopAfterSocketClose({ stop: (force) => server.stop(force), exit: (code) => process.exit(code) });
+  },
+});
 
 function shutdown(signal: string): void {
-  if (shuttingDown) return;
-  shuttingDown = true;
-  log(`shutting down (${signal})`);
-  clearInterval(heartbeat);
-
-  for (const room of [...rooms.values()]) {
-    try {
-      room.close();
-    } catch (error) {
-      warn(`room shutdown failed (${error instanceof Error ? error.name : 'unknown'})`);
-    }
-  }
-
-  try {
-    server.stop(true);
-  } catch {
-    /* already stopped */
-  }
-
-  setTimeout(() => process.exit(0), 100);
+  if (drain.draining) return;
+  log(`draining (${signal})`);
+  drain.begin();
 }
 
 process.on('SIGTERM', () => shutdown('SIGTERM'));

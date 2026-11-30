@@ -196,10 +196,13 @@ async function bulletsVsStone(page: Page): Promise<void> {
 async function statueGrab(page: Page): Promise<void> {
   await resetArena(page, false);
   await spawnNear(page, 'statue', 0, -1);
-  const before = await counters(page);
+  const hp = () => page.evaluate(() => (window as any).__MOVESTOP__.game.player.hp as number);
+  const before = { ...(await counters(page)), hp: await hp() };
   await page.waitForTimeout(1800);
-  const after = await counters(page);
-  check('agarrão da Estátua acerta quem fica parado', after.deaths > before.deaths, { mortes: after.deaths - before.deaths });
+  const after = { ...(await counters(page)), hp: await hp() };
+  // a hit: a life lost, or the run ended when it was the last one
+  const hit = after.deaths > before.deaths || after.hp < before.hp;
+  check('agarrão da Estátua acerta quem fica parado', hit, { mortes: after.deaths - before.deaths, vida: [before.hp, after.hp] });
   await page.waitForFunction(() => (window as any).__MOVESTOP__.game.state === 'playing', null, { timeout: 5000 });
   check('sandbox faz o jogador renascer', true, { estado: 'playing' });
 }
@@ -358,14 +361,16 @@ async function actionsMoveTime(page: Page): Promise<void> {
  * #15 setup: a gunner 7 m away, holding fire, and one of its bullets `gap`
  * metres in front of the player flying at him. The player faces the bullet.
  */
-async function bulletAtPlayer(page: Page, gap: number): Promise<void> {
+/** `gap` in metres, or 'late': beyond what the bullet can cover inside the deflect window. */
+async function bulletAtPlayer(page: Page, gap: number | 'late'): Promise<string> {
+  await setDifficulty(page, 'hard');
   await resetArena(page, true);
   await spawnNear(page, 'gunner', 0, -7);
   await holdStill(page, 'gunner');
   // the aim follows the mouse every frame: point it at the gunner, the way the bullet comes from
   await pointAt(page, 'gunner');
   await page.waitForTimeout(60);
-  await page.evaluate((d) => {
+  return page.evaluate((d) => {
     const g = (window as any).__MOVESTOP__.game;
     const p = g.player;
     const e = g.enemies.find((n: any) => n.alive && n.type === 'gunner');
@@ -380,14 +385,18 @@ async function bulletAtPlayer(page: Page, gap: number): Promise<void> {
     p.aimZ = p.z + Math.cos(a) * 5;
     p.angle = a;
     const speed = e.def.bulletSpeed;
+    // the guard's real reach depends on the loadout (skin, upgrades): read it
+    const reach = p.parryRadius * 0.45;
+    if (d === 'late') d = reach + speed * g.difficulty.bulletParryWindow * 1.6 + 0.25;
     g.spawnBullet(p.x + Math.sin(a) * d, p.z + Math.cos(a) * d, a + Math.PI, speed, 'enemy', 0xff0000, 0xff0000, 1, false, e);
-  }, gap);
+    return g.difficulty.id as string;
+  }, gap as number | string);
 }
 
 async function deflectNeedsTiming(page: Page): Promise<void> {
   // the old exploit: a bullet frozen inside the old 1.9 m guard, parry at leisure.
   // Now it must reach the blade within the short bullet window: from 1.8 m it does not.
-  await bulletAtPlayer(page, 1.8);
+  const difficulty = await bulletAtPlayer(page, 'late');
   await page.waitForFunction(() => (window as any).__MOVESTOP__.game.timeScale === 0, null, { timeout: 3000 });
   const guardUp = await page.evaluate(() => {
     const g = (window as any).__MOVESTOP__.game;
@@ -399,7 +408,7 @@ async function deflectNeedsTiming(page: Page): Promise<void> {
     const g = (window as any).__MOVESTOP__.game;
     return { parried: g.bullets.filter((b: any) => b.alive && b.owner === 'parried').length };
   });
-  check('bala congelada perto não é rebatida só por apertar aparar', guardUp && frozen.parried === 0, { guardUp, ...frozen });
+  check('bala congelada perto não é rebatida só por apertar aparar', guardUp && frozen.parried === 0, { difficulty, guardUp, ...frozen });
 
   // the real thing: guard up as the bullet arrives
   await bulletAtPlayer(page, 1.3);
@@ -924,6 +933,7 @@ async function finalBossInSandbox(page: Page): Promise<void> {
   const killed = await page.evaluate(() => {
     const g = (window as any).__MOVESTOP__.game;
     g.boss.hp = 1;
+    g.boss.recovery = 1; // the reworked Relojoeiro only takes hits in his opening
     g.damageBoss();
     return { state: g.state, bossAlive: g.boss.alive };
   });
@@ -937,6 +947,12 @@ async function finalBossInSandbox(page: Page): Promise<void> {
 
 async function sandboxLoaded(page: Page): Promise<void> {
   await page.waitForFunction(() => (window as any).__MOVESTOP__.game.isSandbox(), null, { timeout: 15000 });
+  // the scenarios are tuned on Hard; the default difficulty is Normal
+  await page.evaluate(() => {
+    const m = (window as any).__MOVESTOP__;
+    m.save.difficulty = 'hard';
+    m.applyLoadout();
+  });
 }
 
 await runE2E({

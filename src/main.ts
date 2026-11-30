@@ -1,16 +1,30 @@
 import './style.css';
+import './ui/first-play-tutorial.css';
 import { Game, type GameResult, type Loadout } from './game/game';
 import { UI, placeCrosshair, type DeathView, type UIActions, type WinView } from './ui/ui';
 import { loadSave, persist } from './game/save';
-import { findItem, findPack, findSkin, findTheme, findTrail, REVIVE_COST, REVIVE_COST_STEP } from './game/catalog';
+import { DEFAULT_SKIN, DEFAULT_THEME, DEFAULT_TRAIL, findItem, findPack, findSkin, findTheme, findTrail, REVIVE_COST, REVIVE_COST_STEP } from './game/catalog';
 import { LEVELS } from './game/levels';
 import { isDifficulty, type Difficulty } from './game/difficulty';
 import { audio } from './game/audio';
-import { purchasePack } from './game/payments';
+import { purchasePack, paidWallet, observePayments, buyPaidItem, paymentsAvailable } from './game/payments';
+import { purchaseSource, type PurchaseQuote } from './game/shop-economy';
 import { DuelClient, type DuelEndInfo } from './multiplayer/duel-client';
 import { DuelInput } from './multiplayer/duel-input';
+import { ControllerInput, ControllerPoller } from './game/controller-input';
+import { CampaignInput } from './game/campaign-input';
+import { setTouchAim } from './game/touch-aim';
 import { OnlineUI } from './ui/online';
+import { createDuelForfeit } from './ui/duel-forfeit';
 import type { DuelSnapshot } from './shared/duel';
+import { installKeyboardMapping } from './game/keyboard-mapping';
+import { guardGlobalKeyDown } from './game/keyboard-context';
+import { loadControls, padKey } from './game/control-preferences';
+import { installMouseInput } from './game/mouse-input';
+import { reducedMotionEnabled } from './game/settings';
+import { shouldShowFirstPlayTutorial, TutorialPreference } from './game/tutorial-preferences';
+import { mountFirstPlayTutorial, type FirstPlayTutorial } from './ui/first-play-tutorial';
+import { tutorialController, type TutorialBindings, type TutorialInteraction } from './ui/tutorial-model';
 
 try {
   await document.fonts.load('700 120px "Noto Serif JP"');
@@ -23,6 +37,10 @@ const uiRoot = document.getElementById('ui') as HTMLElement;
 const onlineRoot = document.getElementById('online-ui') as HTMLElement;
 
 const save = loadSave();
+const controls = loadControls();
+const tutorialPreference = new TutorialPreference();
+let firstPlayTutorial: FirstPlayTutorial | null = null;
+let tutorialLastInteraction: TutorialInteraction = null;
 let reviveCount = 0;
 let currentLevelId = 1;
 let lastDeath: DeathView | null = null;
@@ -31,6 +49,7 @@ let onlineUI: OnlineUI;
 let duelClient: DuelClient | null = null;
 let duelInput: DuelInput | null = null;
 let duelActive = false;
+let releaseKeyboard = () => {};
 let duelResultShown = false;
 let duelGeneration = 0;
 let lastRoomCode: string | null = null;
@@ -38,12 +57,21 @@ let duelLocalId = '';
 let lastDuelScore: [number, number] = [0, 0];
 let lastQueueAt = 0;
 
+function effectiveSave() {
+  const owned = [...new Set([...save.owned, ...paidWallet().items])];
+  const selected = (id: string, type: 'skin' | 'theme' | 'trail', fallback: string) =>
+    owned.includes(id) && findItem(id)?.type === type ? id : fallback;
+  return { ...save, owned, skin: selected(save.skin, 'skin', DEFAULT_SKIN),
+    theme: selected(save.theme, 'theme', DEFAULT_THEME), trail: selected(save.trail, 'trail', DEFAULT_TRAIL) };
+}
+
 function buildLoadout(): Loadout {
+  const effective = effectiveSave();
   return {
-    skin: findSkin(save.skin),
-    theme: findTheme(save.theme),
-    trail: findTrail(save.trail),
-    upgrades: save.owned.filter((id) => id.startsWith('up-')),
+    skin: findSkin(effective.skin),
+    theme: findTheme(effective.theme),
+    trail: findTrail(effective.trail),
+    upgrades: effective.owned.filter((id) => findItem(id)?.type === 'upgrade'),
     difficulty: save.difficulty,
   };
 }
@@ -137,6 +165,12 @@ function syncFullscreenButton(): void {
 
 document.addEventListener('fullscreenchange', syncFullscreenButton);
 document.addEventListener('webkitfullscreenchange', syncFullscreenButton);
+window.addEventListener('pointerdown', (event) => {
+  tutorialLastInteraction = event.pointerType === 'touch' ? 'touch' : 'mouse';
+}, { capture: true, passive: true });
+window.addEventListener('keydown', () => {
+  tutorialLastInteraction = 'keyboard';
+}, { capture: true, passive: true });
 
 let ui!: UI;
 let game!: Game;
@@ -144,7 +178,9 @@ let game!: Game;
 game = new Game(
   canvas,
   {
-    onHud: (hud) => ui?.updateHud(hud),
+    onHud: (hud) => {
+      ui?.updateHud(hud);
+    },
     onLevelReady: (info) => {
       currentLevelId = info.level.id;
       reviveCount = 0;
@@ -164,6 +200,22 @@ game = new Game(
   buildLoadout(),
 );
 
+const campaignInputs = new CampaignInput(game);
+let mouseFireTarget: 'campaign' | 'duel' | null = null;
+const mouseInput = installMouseInput(window, canvas, () => duelActive ? Boolean(duelInput) : game.getState() === 'playing' && ui.getActiveScreen() === 'hud', () => controls.mouse, {
+  aim: (x, y) => { if (duelActive && duelInput) { const aim = game.screenAim(x, y); duelInput.setAim(aim.x, aim.z, 'mouse', true); } else campaignInputs.pointerActivity(x, y); },
+  fire: on => { if (on) mouseFireTarget = duelActive && duelInput ? 'duel' : 'campaign'; if (mouseFireTarget === 'duel') duelInput?.setFiring(on, 'mouse'); else if (mouseFireTarget === 'campaign') campaignInputs.setFire('mouse', on); if (!on) mouseFireTarget = null; },
+  action: action => { if (duelActive && duelInput) duelInput.action(action); else if (action === 'slash') game.inputSlash(); else if (action === 'parry') game.inputParry(); else if (action === 'dash') game.inputDash(); else game.inputSpecial(); },
+  feedback: action => { if (!duelActive) ui.showMouseFeedback(action); },
+});
+function campaignPointer(e: PointerEvent): void {
+  if (e.pointerType === 'touch' || duelActive || game.getState() !== 'playing') return;
+  if (e.type === 'pointerdown' && e.target !== canvas) return;
+  campaignInputs.pointerActivity(e.clientX, e.clientY);
+}
+window.addEventListener('pointermove', campaignPointer, true);
+window.addEventListener('pointerdown', campaignPointer, true);
+
 const actions: UIActions = {
   play: () => startNextLevel(),
   menu: () => {
@@ -177,12 +229,13 @@ const actions: UIActions = {
   },
   begin: () => {
     enterFullscreenOnFirstPlay();
-    game.beginPlay();
-    ui.showHUD();
+    beginCampaignPlay();
   },
   setDifficulty: (difficulty) => setDifficulty(difficulty),
   pause: () => {
     if (game.getState() !== 'playing' && game.getState() !== 'briefing') return;
+    releaseKeyboard();
+    mouseInput.release();
     game.pause();
     ui.showPause();
   },
@@ -191,6 +244,7 @@ const actions: UIActions = {
     ui.showHUD();
   },
   restart: () => {
+    releaseKeyboard();
     if (game.isSandbox()) {
       startSandboxArena();
       return;
@@ -202,6 +256,7 @@ const actions: UIActions = {
     game.startLevel(idx, true);
   },
   quitToMenu: () => {
+    releaseKeyboard();
     game.showMenu();
     ui.showMenu();
   },
@@ -226,7 +281,7 @@ const actions: UIActions = {
     ui.showShop('moedas');
     ui.toast(`Faltam ${missing.toLocaleString('pt-BR')} moedas`, true);
   },
-  buyItem: (id) => buyItem(id),
+  buyItem: (id, source) => buyItem(id, source),
   equipItem: (id) => equipItem(id),
   confirmPack: (id) => confirmPack(id),
   toggleMute: () => toggleMute(),
@@ -239,20 +294,18 @@ const actions: UIActions = {
   },
   closeShop: () => closeShop(),
   touchMove: (x, z) => {
-    if (duelActive && duelInput) duelInput.setMove(x, z);
-    else game.setTouchMove(x, z);
+    if (duelActive && duelInput) duelInput.setMove(x, z, 'touch');
+    else campaignInputs.setMove('touch', x, z);
   },
-  touchAim: (x, z, fire) => {
-    if (duelActive && duelInput) {
-      duelInput.setAim(x, z);
-      if (fire) duelInput.setFiring(true);
-    } else {
-      game.setTouchAim(x, z, fire);
-    }
+  touchAim: (x, z) => {
+    setTouchAim(campaignInputs, duelActive ? duelInput : null, x, z);
   },
   touchFire: (on) => {
-    if (duelActive && duelInput) duelInput.setFiring(on);
-    else game.setTouchFire(on);
+    if (duelActive && duelInput) {
+      duelInput.setFiring(on, 'touch');
+    } else {
+      campaignInputs.setFire('touch', on);
+    }
   },
   touchSlash: () => {
     if (duelActive && duelInput) duelInput.action('slash');
@@ -274,7 +327,13 @@ const actions: UIActions = {
   fullscreen: () => toggleFullscreen(),
 };
 
-ui = new UI(uiRoot, () => save, actions);
+ui = new UI(uiRoot, effectiveSave, actions, controls, () => save);
+observePayments(() => {
+  if (!paymentsAvailable()) return;
+  ui.setCoins(save.coins);
+  applyLoadout();
+  ui.refreshCurrent();
+});
 onlineUI = new OnlineUI(onlineRoot, {
   quickMatch: () => queueOnline(),
   createRoom: () => queueOnline(null, true),
@@ -282,7 +341,7 @@ onlineUI = new OnlineUI(onlineRoot, {
   leave: () => cancelQueue(),
   retry: () => queueOnline(lastRoomCode),
   back: () => closeOnline(),
-});
+}, () => save.accessibility.keys, () => controls.mouse);
 onlineUI.hide();
 ui.setLevel(currentLevelId);
 ui.setMuted(save.muted);
@@ -291,6 +350,64 @@ game.setEconomy(save.economy);
 ui.showMenu();
 
 document.getElementById('boot')?.classList.add('gone');
+
+let controllerTarget: 'campaign' | 'duel' | null = null;
+let controllerFocused = true;
+const controller = new ControllerInput({
+  move: (x, z) => controllerTarget === 'duel' ? duelInput?.setMove(x, z, 'controller') : campaignInputs.setMove('controller', x, z),
+  aim: (x, z) => controllerTarget === 'duel' ? duelInput?.setAim(x, z, 'controller') : campaignInputs.setAim('controller', x, z),
+  fire: (on) => controllerTarget === 'duel' ? duelInput?.setFiring(on, 'controller') : campaignInputs.setFire('controller', on),
+  action: (kind) => {
+    if (controllerTarget === 'duel') duelInput?.action(kind);
+    else if (kind === 'slash') game.inputSlash();
+    else if (kind === 'parry') game.inputParry();
+    else if (kind === 'dash') game.inputDash();
+    else game.inputSpecial();
+  },
+  clear: () => {
+    if (controllerTarget === 'duel') duelInput?.clearSource('controller');
+    else if (controllerTarget === 'campaign') campaignInputs.clear('controller');
+  },
+}, pad => controls.profiles[padKey(pad.id ?? '', pad.mapping)]);
+function suspendController(): void {
+  controller.suspend();
+  controllerTarget = null;
+}
+window.addEventListener('blur', () => {
+  controllerFocused = false;
+  suspendController();
+  campaignInputs.clear('touch');
+  campaignInputs.clear('mouse');
+});
+window.addEventListener('focus', () => { controllerFocused = true; });
+window.addEventListener('gamepaddisconnected', suspendController);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    mouseInput.release();
+    suspendController();
+    campaignInputs.clear('touch');
+    campaignInputs.clear('mouse');
+    duelInput?.releaseInputs();
+  }
+});
+
+function readController(): readonly (Gamepad | null)[] | null {
+  const target = controllerFocused && !document.hidden
+    ? duelActive && duelInput ? 'duel' : game.getState() === 'playing' && !duelActive ? 'campaign' : null
+    : null;
+  if (target !== controllerTarget) {
+    controller.suspend();
+    if (controllerTarget === 'campaign') {
+      campaignInputs.clear('touch');
+      campaignInputs.clear('mouse');
+    }
+    controllerTarget = target;
+  }
+  if (!target) return null;
+  return typeof navigator.getGamepads === 'function' ? Array.from(navigator.getGamepads()) : [];
+}
+const controllerPoller = new ControllerPoller(readController, (pads) => controller.update(pads), suspendController, (frame) => { requestAnimationFrame(frame); });
+requestAnimationFrame(controllerPoller.frame);
 
 function duelUrl(): string {
   const configured = (import.meta.env.VITE_DUEL_URL as string | undefined)?.trim();
@@ -304,6 +421,11 @@ function createDuelClient(): DuelClient {
   const client = new DuelClient(duelUrl(), {
     onStatus: (status, detail) => {
       if (generation !== duelGeneration) return;
+      if (status === 'reconnecting') {
+        lastRoomCode = null;
+        onlineUI?.showRetryQueue();
+        return;
+      }
       if (status === 'closed') {
         if (duelResultShown) return;
         if (duelActive) {
@@ -341,6 +463,7 @@ function createDuelClient(): DuelClient {
       game.applyDuelSnapshot(snapshot, duelLocalId);
       onlineUI.updateDuel(snapshot, duelLocalId, client.rtt);
       const self = snapshot.players.find((player) => player.id === duelLocalId);
+      ui.updateDuelTouchHud(snapshot, duelLocalId);
       ui.setTouchIaiReady(Boolean(self && self.focus >= 100));
     },
     onEvent: (event) => {
@@ -377,7 +500,7 @@ function queueOnline(room: string | null = null, create = false): void {
   lastDuelScore = [0, 0];
   onlineUI.showLobby('connecting');
   const client = createDuelClient();
-  client.connect(findSkin(save.skin).name, save.skin);
+  client.connect(findSkin(effectiveSave().skin).name, effectiveSave().skin);
   if (room) {
     lastRoomCode = room;
     client.joinRoom(room);
@@ -396,11 +519,15 @@ function cancelQueue(): void {
 
 function startDuelMatch(side: 0 | 1): void {
   if (duelActive || !duelClient) return;
+  ui.resetTouch();
+  ui.clearTouchHud();
+  releaseKeyboard();
+  mouseInput.release();
   duelActive = true;
   duelResultShown = false;
   duelLocalId = duelClient.localId ?? duelLocalId;
   ui.hideScreens();
-  game.startDuel(side, findSkin(save.skin));
+  game.startDuel(side, findSkin(effectiveSave().skin));
   onlineUI.showDuel();
   document.body.classList.add('playing', 'duel');
   const crosshair = document.getElementById('crosshair');
@@ -416,33 +543,17 @@ function startDuelMatch(side: 0 | 1): void {
   const hud = onlineRoot.querySelector('.online-hud');
   hud?.querySelector('.online-forfeit')?.remove();
   if (hud) {
-    const leave = document.createElement('button');
-    leave.type = 'button';
-    leave.className = 'online-forfeit';
-    leave.textContent = 'Sair';
-    let armed = false;
-    let timer = 0;
-    leave.addEventListener('click', () => {
-      if (!armed) {
-        armed = true;
-        leave.textContent = 'Confirmar saída';
-        leave.classList.add('is-armed');
-        timer = window.setTimeout(() => {
-          armed = false;
-          leave.textContent = 'Sair';
-          leave.classList.remove('is-armed');
-        }, 2600);
-        return;
-      }
-      window.clearTimeout(timer);
-      closeOnline();
-    });
-    hud.appendChild(leave);
+    const leave = createDuelForfeit(closeOnline);
+    (hud.querySelector('.online-foe-group') ?? hud).appendChild(leave);
   }
 }
 
 function endDuelMatch(info: DuelEndInfo): void {
   if (!duelActive && duelResultShown) return;
+  ui.resetTouch();
+  ui.clearTouchHud();
+  releaseKeyboard();
+  mouseInput.release();
   duelActive = false;
   duelResultShown = true;
   duelInput?.detach();
@@ -458,6 +569,10 @@ function endDuelMatch(info: DuelEndInfo): void {
 }
 
 function closeOnline(): void {
+  ui.resetTouch();
+  ui.clearTouchHud();
+  releaseKeyboard();
+  mouseInput.release();
   duelGeneration += 1;
   duelInput?.detach();
   duelInput = null;
@@ -492,6 +607,7 @@ function applyLoadout(): void {
 }
 
 function startLevel(index: number): void {
+  releaseKeyboard();
   const level = LEVELS[index];
   if (!level) return;
   currentLevelId = level.id;
@@ -500,6 +616,51 @@ function startLevel(index: number): void {
   lastWin = null;
   ui.setLevel(level.id);
   game.startLevel(index);
+}
+
+function tutorialBindings(): TutorialBindings {
+  let detected: TutorialBindings['controller'] = null;
+  try {
+    for (const pad of navigator.getGamepads?.() ?? []) {
+      detected = tutorialController(pad, controls);
+      if (detected) break;
+    }
+  } catch { /* Controller access is optional; keyboard and pointer hints remain available. */ }
+  return { keys: save.accessibility.keys, mouse: controls.mouse, controller: detected };
+}
+
+/** The first campaign entry stays paused from briefing, before wave/input activation. */
+function beginCampaignPlay(): void {
+  if (firstPlayTutorial || duelActive || game.getState() !== 'briefing') return;
+  if (!shouldShowFirstPlayTutorial(tutorialPreference.hasSeen, 'briefing', onlineUI.visible)) {
+    game.beginPlay();
+    ui.showHUD();
+    return;
+  }
+  releaseKeyboard();
+  mouseInput.release();
+  suspendController();
+  ui.hideScreens();
+  game.pause();
+  firstPlayTutorial = mountFirstPlayTutorial({
+    getBindings: tutorialBindings,
+    getReducedMotion: () => reducedMotionEnabled(save.accessibility.reducedMotion, window.matchMedia('(prefers-reduced-motion: reduce)').matches),
+    getLastInteraction: () => tutorialLastInteraction,
+    onFinish: () => {
+      const persisted = tutorialPreference.markSeen();
+      firstPlayTutorial = null;
+      releaseKeyboard();
+      mouseInput.release();
+      suspendController();
+      game.releaseInputs();
+      game.resume(); // Restores briefing, never an unrelated playing/paused state.
+      game.beginPlay();
+      ui.showHUD();
+      canvas.tabIndex = -1;
+      canvas.focus({ preventScroll: true });
+      if (!persisted) ui.toast('Tutorial finished for this session. Browser storage is unavailable; it may return after reload.');
+    },
+  });
 }
 
 function startNextLevel(): void {
@@ -519,7 +680,7 @@ function startNextLevel(): void {
 
 function equipItem(id: string, doPersist = true): boolean {
   const item = findItem(id);
-  if (!item || !save.owned.includes(id)) return false;
+  if (!item || ![...save.owned, ...paidWallet().items].includes(id)) return false;
   if (item.type === 'skin') save.skin = id;
   else if (item.type === 'theme') save.theme = id;
   else if (item.type === 'trail') save.trail = id;
@@ -529,20 +690,35 @@ function equipItem(id: string, doPersist = true): boolean {
   return true;
 }
 
-function buyItem(id: string): boolean {
+async function buyItem(id: string, quote: PurchaseQuote): Promise<boolean> {
   const item = findItem(id);
   if (!item) return false;
-  if (save.owned.includes(id)) return equipItem(id);
+  if ([...save.owned, ...paidWallet().items].includes(id)) return equipItem(id);
   if (item.price <= 0) {
-    ui.showShop('moedas');
-    ui.toast('Exclusivo do Founder Pack', true);
+    ui.toast('This item is not available for purchase.', true);
     return false;
   }
-  if (save.coins < item.price) {
-    const missing = item.price - save.coins;
-    ui.showShop('moedas');
-    ui.toast(`Faltam ${missing.toLocaleString('pt-BR')} moedas`, true);
+  const quoteValid = () => {
+    const current = findItem(id);
+    if (!current || quote.item !== id || !Number.isSafeInteger(quote.price) || !Number.isSafeInteger(quote.balance)) return false;
+    const source = purchaseSource(current.price, save.coins, paidWallet(), paymentsAvailable(), current.id !== 'skin-daimyo');
+    return source === quote.source && current.price === quote.price &&
+      (source === 'paid' ? paidWallet().balance : save.coins) === quote.balance;
+  };
+  if (!quoteValid()) {
+    ui.toast('Purchase quote changed. Reopen the item and confirm again.', true);
     return false;
+  }
+  if (quote.source === 'paid') {
+    try {
+      await buyPaidItem(id, quoteValid);
+      if (item.type !== 'upgrade') equipItem(id);
+      applyLoadout();
+      return true;
+    } catch {
+      ui.toast('Purchase could not be confirmed. Refresh purchases, reopen the item and confirm again.', true);
+      return false;
+    }
   }
   save.coins -= item.price;
   save.owned.push(id);
@@ -559,26 +735,12 @@ function buyItem(id: string): boolean {
 
 async function confirmPack(id: string): Promise<{ ok: boolean; pending?: boolean; error?: string }> {
   const pack = findPack(id);
-  if (!pack) return { ok: false, error: 'Pacote não encontrado.' };
+  if (!pack) return { ok: false, error: 'Pack not found.' };
   try {
     const result = await purchasePack(pack);
-    if (!result.ok) return { ok: false, error: 'Pagamento não concluído.' };
-    if (result.pendingVerification) return { ok: true, pending: true };
-    if (!save.purchases.includes(result.reference)) {
-      save.purchases.push(result.reference);
-      save.coins += pack.coins;
-      if (pack.includes) {
-        for (const itemId of pack.includes) {
-          if (!save.owned.includes(itemId)) save.owned.push(itemId);
-        }
-      }
-      persist(save);
-      ui.setCoins(save.coins);
-      applyLoadout();
-    }
-    return { ok: true };
+    return { ok: result.ok, pending: true };
   } catch {
-    return { ok: false, error: 'Falha de rede ao processar o pagamento.' };
+    return { ok: false, error: 'Checkout is unavailable. Refresh purchases before retrying.' };
   }
 }
 
@@ -601,6 +763,8 @@ function doRevive(): void {
 }
 
 function handleWin(result: GameResult): void {
+  releaseKeyboard();
+  mouseInput.release();
   const level = LEVELS[result.level - 1];
   if (!level) return;
   const previousStars = save.stars[level.id] ?? 0;
@@ -611,7 +775,7 @@ function handleWin(result: GameResult): void {
   const unlockedBefore = save.unlocked;
   save.unlocked = Math.min(LEVELS.length, Math.max(save.unlocked, level.id + 1));
   const base = firstClear ? level.reward : 40;
-  const coinMult = findSkin(save.skin).coinMult ?? 1;
+  const coinMult = findSkin(effectiveSave().skin).coinMult ?? 1;
   const coinsEarned = Math.round((base + result.fragments * 15) * coinMult);
   save.coins += coinsEarned;
   save.plays += 1;
@@ -638,6 +802,8 @@ function handleWin(result: GameResult): void {
 }
 
 function handleDeath(result: GameResult): void {
+  releaseKeyboard();
+  mouseInput.release();
   const level = LEVELS[result.level - 1];
   if (!level) return;
   const cost = REVIVE_COST + reviveCount * REVIVE_COST_STEP;
@@ -670,8 +836,24 @@ function toggleMute(): void {
   ui.setMuted(save.muted);
 }
 
-window.addEventListener('keydown', (e) => {
-  if (e.repeat) return;
+// Translate physical bindings into the existing campaign and duel input vocabulary.
+// The game remains responsible for all action validation and online authority.
+let keyboardFireTarget: 'duel' | 'campaign' | null = null;
+releaseKeyboard = installKeyboardMapping(window, () => firstPlayTutorial ? '' : duelActive ? 'duel' : ui.getActiveScreen() === 'hud' ? 'campaign' : '', () => save.accessibility.keys, undefined, on => {
+  if (on) keyboardFireTarget = duelActive && duelInput ? 'duel' : 'campaign';
+  if (keyboardFireTarget === 'duel') duelInput?.setFiring(on, 'keyboard');
+  else if (keyboardFireTarget === 'campaign') campaignInputs.setFire('keyboard', on);
+  if (!on) keyboardFireTarget = null;
+}).release;
+
+window.addEventListener('keydown', guardGlobalKeyDown((e) => {
+  if (firstPlayTutorial) return;
+  if (ui.getActiveScreen() === 'settings') {
+    if (e.code === 'Escape') {
+      ui.closeSettings();
+    }
+    return;
+  }
   if (onlineUI?.visible) {
     if (e.code === 'Escape') {
       if (duelActive) return;
@@ -712,7 +894,7 @@ window.addEventListener('keydown', (e) => {
       actions.begin();
     }
   }
-});
+}));
 
 window.addEventListener('pointermove', (e) => {
   if (!duelActive) return;
@@ -725,12 +907,15 @@ window.addEventListener('pointerdown', () => audio.init(), { once: true });
 
 // Switching tabs/apps must not leave the campaign running (or keys "held") behind the user's back.
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden || duelActive) return;
+  if (!document.hidden) return;
+  releaseKeyboard();
+  if (duelActive) return;
   game.releaseInputs();
   if (game.getState() === 'playing') actions.pause();
 });
 
 function startSandboxArena(): void {
+  releaseKeyboard();
   game.startSandbox();
   ui.showHUD();
 }

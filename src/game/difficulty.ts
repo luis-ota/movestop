@@ -1,6 +1,6 @@
 import { ENEMY_DEFS, type EnemyType } from './levels';
 
-export type Difficulty = 'easy' | 'hard' | 'impossible';
+export type Difficulty = 'easy' | 'normal' | 'hard' | 'impossible';
 
 export interface DifficultyDef {
   id: Difficulty;
@@ -52,6 +52,28 @@ export const DIFFICULTIES: Record<Difficulty, DifficultyDef> = {
     ammoDropMult: 1.4,
     bossHpMult: 0.85,
   },
+  // between Easy and Hard on every value (tests check the progression)
+  normal: {
+    id: 'normal',
+    label: 'Normal',
+    short: 'Between Easy and Hard',
+    description: 'Enemies at a middle pace: faster than Easy, slower than Hard.',
+    enemySpeedMult: 0.97,
+    enemyFireMult: 1.0,
+    enemyWindupMult: 1.0,
+    enemyBulletSpeedMult: 0.97,
+    enemyHpBonus: 0,
+    contactDamage: false,
+    enemyDodge: false,
+    playerHpBonus: 1,
+    invulnTime: 1.6,
+    parryWindow: 0.18,
+    bulletParryWindow: 0.095,
+    parryRecovery: 0.18,
+    ammoBonus: 1,
+    ammoDropMult: 1.15,
+    bossHpMult: 1.0,
+  },
   hard: {
     id: 'hard',
     label: 'Difícil',
@@ -96,14 +118,17 @@ export const DIFFICULTIES: Record<Difficulty, DifficultyDef> = {
   },
 };
 
-export const DIFFICULTY_ORDER: Difficulty[] = ['easy', 'hard', 'impossible'];
+export const DIFFICULTY_ORDER: Difficulty[] = ['easy', 'normal', 'hard', 'impossible'];
 
 export function isDifficulty(value: unknown): value is Difficulty {
-  return value === 'easy' || value === 'hard' || value === 'impossible';
+  return value === 'easy' || value === 'normal' || value === 'hard' || value === 'impossible';
 }
 
+/** the default for new saves and for any missing or unknown difficulty */
+export const DEFAULT_DIFFICULTY: Difficulty = 'normal';
+
 export function getDifficulty(value: Difficulty | undefined): DifficultyDef {
-  return DIFFICULTIES[value && isDifficulty(value) ? value : 'hard'];
+  return DIFFICULTIES[value && isDifficulty(value) ? value : DEFAULT_DIFFICULTY];
 }
 
 export function enemyHpFor(type: EnemyType, difficulty: Difficulty): number {

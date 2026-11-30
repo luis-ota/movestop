@@ -24,13 +24,31 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: oven-sh/setup-bun@v2
+      - name: Set up Bun
+        id: setup-bun
+        uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.4
 
-      - name: Instalar dependências
+      - name: Restore Bun package cache
+        id: bun-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-${{ runner.arch }}-bun-${{ steps.setup-bun.outputs.bun-version }}-${{ hashFiles('bun.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-bun-${{ steps.setup-bun.outputs.bun-version }}-
+
+      - name: Install dependencies
         timeout-minutes: 5
         run: bun install --frozen-lockfile
+
+      # Save immediately so a later test failure does not discard the package cache.
+      - name: Save Bun package cache
+        if: steps.bun-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ steps.bun-cache.outputs.cache-primary-key }}
 
       - name: Testes do protocolo e do servidor
         timeout-minutes: 5
@@ -63,3 +81,16 @@ jobs:
           cache-to: type=gha,mode=max,scope=movestop-ci
           provenance: false
           sbom: false
+
+      - name: Verify production image origin policy and Stripe gate offline
+        timeout-minutes: 2
+        run: |
+          docker image inspect movestop:ci --format 'Image ID: {{.Id}}'
+          docker run --rm --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --memory 512m --cpus 1 --pids-limit 128 \
+            --tmpfs /tmp:rw,nosuid,nodev,noexec,size=64m,mode=1777 \
+            --env HOME=/tmp --env TMPDIR=/tmp --env NODE_ENV=production \
+            --env PAYMENTS_ENABLED=0 --env ALLOWED_ORIGINS=https://allowed.example \
+            --env TRUST_PROXY=0 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/tests/verify-image-bundle.mjs,dst=/verify-image-bundle.mjs,readonly" \
+            --entrypoint bun movestop:ci /verify-image-bundle.mjs

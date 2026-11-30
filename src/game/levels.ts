@@ -447,9 +447,9 @@ export const ENEMY_DEFS: Record<EnemyType, EnemyDef> = {
       hpPerPhase: 3,
       approachSpeed: [2.1, 2.8],
       stillCreep: 0.8,
-      attackCooldown: { easy: [2.2, 1.5], hard: [1.8, 1.1], impossible: [1.1, 0.5] },
+      attackCooldown: { easy: [2.2, 1.5], normal: [2.0, 1.3], hard: [1.8, 1.1], impossible: [1.1, 0.5] },
       // up close he cuts again quickly on every difficulty (#13)
-      meleeCooldown: { easy: [0.6, 0.45], hard: [0.45, 0.32], impossible: [0.3, 0.2] },
+      meleeCooldown: { easy: [0.6, 0.45], normal: [0.52, 0.38], hard: [0.45, 0.32], impossible: [0.3, 0.2] },
       meleeRange: 2.4,
       shurikenRange: 9,
       fleeSpeed: 1.8,
@@ -465,8 +465,8 @@ export const ENEMY_DEFS: Record<EnemyType, EnemyDef> = {
       rush: {
         minRange: 3.2,
         maxRange: 8,
-        windup: { easy: 0.85, hard: 0.75, impossible: 0.7 },
-        cooldown: { easy: 5, hard: 4, impossible: 3.5 },
+        windup: { easy: 0.85, normal: 0.8, hard: 0.75, impossible: 0.7 },
+        cooldown: { easy: 5, normal: 4.5, hard: 4, impossible: 3.5 },
         speed: 13,
         stopShort: 1.4,
         reach: 1.7,
@@ -485,6 +485,13 @@ export interface Spawn {
   type: EnemyType;
   /** [row, col] on the grid */
   at: [number, number];
+  /**
+   * Hand-drawn encounter (tutorial, midboss): always appears on `at`.
+   * Otherwise the enemy is drawn from the safe cells near `at` (see spawn.ts).
+   */
+  fixed?: boolean;
+  /** radius in metres of the random area around `at`; spawn.ts has the default */
+  jitter?: number;
 }
 
 export interface LevelDef {
@@ -538,14 +545,15 @@ export const LEVELS: LevelDef[] = [
     fireScale: 1,
     speedScale: 1,
     hint: 'Mova-se para o tempo andar. Clique para atirar. Perto do inimigo, F corta.',
+    // tutorial: fixed, so the first lesson always starts where it was drawn
     waves: [
       [
-        { type: 'gunner', at: [3, 10] },
-        { type: 'gunner', at: [7, 14] },
+        { type: 'gunner', at: [3, 10], fixed: true },
+        { type: 'gunner', at: [7, 14], fixed: true },
       ],
       [
-        { type: 'gunner', at: [2, 13] },
-        { type: 'gunner', at: [9, 3] },
+        { type: 'gunner', at: [2, 13], fixed: true },
+        { type: 'gunner', at: [9, 3], fixed: true },
       ],
     ],
   },
@@ -799,7 +807,8 @@ export const LEVELS: LevelDef[] = [
     fireScale: 1,
     speedScale: 1,
     hint: 'Balas não passam. Depois do golpe pesado ele fica aberto: corte. Ao ser atingido ele recua e atira flechas.',
-    waves: [[{ type: 'ronin', at: [4, 8] }]],
+    // midboss: fixed arena position
+    waves: [[{ type: 'ronin', at: [4, 8], fixed: true }]],
   },
   {
     id: 8,

@@ -8,9 +8,8 @@
  * is shape-validated here before it reaches a callback.
  *
  * Lifecycle: the socket is opened lazily by connect()/quickMatch()/joinRoom()
- * (the constructor only stores configuration), and there is no automatic
- * reconnect. A close always clears every timer and moves the status to
- * 'closed'; call connect() again to start a new session.
+ * (the constructor only stores configuration). Quick match can retry a failed
+ * initial handshake or an explicit drain notification, but never a match.
  */
 
 import {
@@ -27,7 +26,7 @@ import {
   type DuelSnapshot,
 } from '../shared/duel';
 
-export type DuelStatus = 'idle' | 'connecting' | 'connected' | 'queued' | 'matched' | 'closed' | 'error';
+export type DuelStatus = 'idle' | 'connecting' | 'connected' | 'queued' | 'reconnecting' | 'matched' | 'closed' | 'error';
 
 export interface DuelWelcomeInfo {
   id: string;
@@ -89,6 +88,7 @@ type UnknownRecord = Record<string, unknown>;
 const MAX_PLAYERS = 8;
 const MAX_BULLETS = 512;
 const MAX_RTT_MS = 60_000;
+const RETRY_DEADLINE_MS = 60_000;
 const TAU = Math.PI * 2;
 
 const ROUND_STATES: readonly DuelRoundState[] = ['waiting', 'countdown', 'live', 'roundEnd', 'matchEnd'];
@@ -342,6 +342,12 @@ export class DuelClient {
   private requestedCreate = false;
   private joinSent = false;
   private joined = false;
+  private matched = false;
+  private retrying = false;
+  private retryAttempt = 0;
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  private retryDeadline: ReturnType<typeof setTimeout> | null = null;
+  private handshakeTimer: ReturnType<typeof setTimeout> | null = null;
 
   private playerId: string | null = null;
   private sideValue: 0 | 1 | null = null;
@@ -410,6 +416,7 @@ export class DuelClient {
    * already been sent yet.
    */
   connect(name: string, skin = 'skin-ronin'): void {
+    if (this.retrying) return;
     this.name = sanitizeName(name);
     this.skin = /^skin-[a-z0-9-]{1,32}$/.test(skin) ? skin : 'skin-ronin';
     if (this.joinSent || this.joined) return;
@@ -420,12 +427,14 @@ export class DuelClient {
 
   /** Queue for the next opponent (join without a room code). */
   quickMatch(): void {
+    if (this.retrying) return;
     this.requestedCreate = false;
     this.requestJoin(null);
   }
 
   /** Open a brand-new private room; the server returns its code. */
   createRoom(): void {
+    if (this.retrying) return;
     this.requestedCreate = false;
     if (this.joinSent || this.joined) return;
     this.requestedCreate = true;
@@ -434,6 +443,7 @@ export class DuelClient {
 
   /** Join a specific room code. Blank codes are rejected locally. */
   joinRoom(code: string): void {
+    if (this.retrying) return;
     const room = typeof code === 'string' ? code.trim() : '';
     if (!room) {
       this.reportLocalError('invalid_room', 'Informe um código de sala válido.');
@@ -564,6 +574,7 @@ export class DuelClient {
 
   private openSocket(): void {
     if (typeof WebSocket === 'undefined') {
+      this.clearRetry();
       this.setStatus('error', 'WebSocket indisponível');
       this.reportLocalError('no_websocket', 'WebSocket não está disponível neste ambiente.');
       return;
@@ -576,6 +587,7 @@ export class DuelClient {
     try {
       ws = new WebSocket(this.url);
     } catch (error) {
+      this.clearRetry();
       const message = error instanceof Error && error.message ? error.message : 'URL de WebSocket inválida.';
       this.setStatus('error', message);
       this.reportLocalError('invalid_url', message);
@@ -584,9 +596,20 @@ export class DuelClient {
 
     this.socket = ws;
 
+    if (!this.retrying) {
+      this.handshakeTimer = setTimeout(() => {
+        this.handshakeTimer = null;
+        if (this.socket !== ws || !this.isQuickMatch()) return;
+        this.detachSocket();
+        this.stopCurrentSession();
+        this.scheduleRetry();
+      }, 8000);
+    }
+
     ws.onopen = () => {
       if (this.socket !== ws) return;
-      this.setStatus('connected');
+      this.clearHandshakeTimer();
+      if (!this.retrying) this.setStatus('connected');
       this.trySendJoin();
     };
 
@@ -597,14 +620,22 @@ export class DuelClient {
 
     ws.onerror = () => {
       if (this.socket !== ws) return;
+      if (this.retrying || (!this.joinSent && this.isQuickMatch())) return;
       this.setStatus('error', 'Falha na conexão WebSocket');
       this.reportLocalError('socket_error', 'Falha na conexão WebSocket.');
     };
 
     ws.onclose = (event: CloseEvent) => {
       if (this.socket !== ws) return;
+      this.clearHandshakeTimer();
       this.socket = null;
+      const retry = !this.matched && this.isQuickMatch() && !this.joinSent;
       this.stopCurrentSession();
+      if (retry) {
+        this.scheduleRetry();
+        return;
+      }
+      this.clearRetry();
       this.requestPending = false;
       this.requestedRoom = null;
       this.requestedCreate = false;
@@ -612,10 +643,11 @@ export class DuelClient {
     };
 
     // Set the status last: user callbacks may call leave()/joinRoom() again.
-    this.setStatus('connecting');
+    if (!this.retrying) this.setStatus('connecting');
   }
 
   private detachSocket(): void {
+    this.clearHandshakeTimer();
     const old = this.socket;
     this.socket = null;
     if (!old) return;
@@ -631,6 +663,8 @@ export class DuelClient {
   }
 
   private closeCurrentSocket(sendLeave: boolean): void {
+    this.clearRetry();
+    this.clearHandshakeTimer();
     const ws = this.socket;
     this.socket = null;
 
@@ -815,6 +849,7 @@ export class DuelClient {
   /** Forget the previous session entirely; used only when a new socket opens. */
   private resetSession(): void {
     this.stopCurrentSession();
+    this.matched = false;
     this.playerId = null;
     this.sideValue = null;
     this.roomValue = null;
@@ -866,6 +901,8 @@ export class DuelClient {
       case 'matched': {
         const matched = parseMatched(parsed);
         if (!matched) return;
+        this.matched = true;
+        this.clearRetry();
         this.roomValue = matched.room;
         this.sideValue = matched.side;
         if (!this.joined) {
@@ -896,6 +933,7 @@ export class DuelClient {
       case 'end': {
         const end = parseEnd(parsed);
         if (!end) return;
+        this.clearRetry();
         this.firing = false;
         this.stopFiringLoop();
         this.stopActionFlush();
@@ -914,6 +952,13 @@ export class DuelClient {
       case 'error': {
         const error = parseError(parsed);
         if (!error) return;
+        if (error.code === 'SERVER_DRAINING' && !this.matched && this.isQuickMatch()) {
+          this.detachSocket();
+          this.stopCurrentSession();
+          this.scheduleRetry();
+          return;
+        }
+        this.clearRetry();
         this.firing = false;
         this.stopFiringLoop();
         this.stopActionFlush();
@@ -966,6 +1011,48 @@ export class DuelClient {
     this.statusValue = next;
     this.statusDetail = detail;
     safeCall(this.callbacks.onStatus, next, detail);
+  }
+
+  private isQuickMatch(): boolean {
+    return this.requestedRoom === null && !this.requestedCreate;
+  }
+
+  private clearHandshakeTimer(): void {
+    if (this.handshakeTimer !== null) clearTimeout(this.handshakeTimer);
+    this.handshakeTimer = null;
+  }
+
+  private clearRetry(): void {
+    if (this.retryTimer !== null) clearTimeout(this.retryTimer);
+    if (this.retryDeadline !== null) clearTimeout(this.retryDeadline);
+    this.retryTimer = null;
+    this.retryDeadline = null;
+    this.retrying = false;
+    this.retryAttempt = 0;
+  }
+
+  private scheduleRetry(): void {
+    if (!this.retrying) {
+      this.retrying = true;
+      this.retryDeadline = setTimeout(() => {
+        this.detachSocket();
+        this.stopCurrentSession();
+        this.clearRetry();
+        this.requestPending = false;
+        this.setStatus('closed', 'Matchmaking retry timed out. Please try again.');
+      }, RETRY_DEADLINE_MS);
+    }
+    if (this.retryTimer !== null) return;
+    const ceiling = Math.min(8000, 500 * 2 ** Math.min(this.retryAttempt++, 4));
+    const delay = ceiling * (0.5 + Math.random() * 0.5);
+    this.requestPending = true;
+    this.setStatus('reconnecting', 'Server restarting or unavailable. Waiting to retry matchmaking.');
+    // Status callbacks can cancel the queue synchronously.
+    if (!this.retrying) return;
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null;
+      this.openSocket();
+    }, delay);
   }
 
   private reportLocalError(code: string, message: string): void {

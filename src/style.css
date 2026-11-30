@@ -1088,7 +1088,7 @@ body.touch .brief-actions .brief-fullscreen {
 }
 .difficulty-options {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 6px;
 }
 .difficulty-btn {
@@ -3661,6 +3661,7 @@ body.touch .brief-touch {
 .shop-name-row .s-name { margin: 0; }
 
 .touch-btn { -webkit-tap-highlight-color: transparent; }
+
 .aim-hint { opacity: 0.72; font-size: 8.5px; }
 
 .beta {
@@ -3716,3 +3717,220 @@ body.touch .brief-touch {
 /* desktop reticle while the online duel is active */
 body.duel .crosshair { display: block; }
 body.touch .crosshair { display: none !important; }
+
+/* The fire control sits to the left of the existing right-thumb cluster. */
+.touch-actions .t-fire {
+  right: 140px;
+  bottom: 0;
+  width: 58px;
+  height: 58px;
+  align-content: center;
+  gap: 2px;
+  border-color: rgba(232, 201, 132, 0.85);
+  background: rgba(77, 57, 29, 0.86);
+  color: #fff7e6;
+}
+.touch-actions .touch-ammo {
+  font-size: 9px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.touch-actions .t-dash.cooling,
+.touch-actions .t-parry.cooling {
+  background: conic-gradient(rgba(232, 201, 132, 0.65) var(--touch-ready), rgba(13, 20, 18, 0.8) 0);
+  color: #fff;
+}
+.touch-actions .t-fire.cooling,
+.touch-actions .t-slash.cooling,
+.touch-actions .cooldown-unknown {
+  background: rgba(13, 20, 18, 0.9);
+  border-color: rgba(243, 239, 228, 0.5);
+}
+.touch-actions .t-slash,
+.touch-actions .t-dash,
+.touch-actions .t-parry { align-content: center; gap: 2px; }
+.touch-actions .touch-cooldown { max-width: 54px; font-size: 8px; font-weight: 600; line-height: 1; }
+.touch-actions .t-fire:focus-visible {
+  outline: 2px solid #fff7e6;
+  outline-offset: 3px;
+}
+.touch-actions .touch-fire-mode {
+  position: absolute;
+  right: 140px;
+  bottom: 72px;
+  min-height: 44px;
+  padding: 0 9px;
+  border: 1px solid rgba(243, 239, 228, 0.5);
+  border-radius: 8px;
+  background: rgba(13, 20, 18, 0.9);
+  color: #fff7e6;
+  font: 600 10px var(--sans);
+  white-space: nowrap;
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+.touch-actions .touch-fire-mode:focus-visible {
+  outline: 2px solid #fff7e6;
+  outline-offset: 3px;
+}
+/* Accessibility settings and opt-in interface motion reduction. */
+.accessibility-settings {
+  box-sizing: border-box;
+  width: min(100%, 680px);
+  max-height: 100%;
+  overflow-y: auto;
+  margin: auto;
+  padding: 24px;
+  background: #172321;
+  color: #fff4e6;
+  font-size: 1rem;
+  line-height: 1.5;
+}
+.accessibility-settings h1 { margin: 0 0 12px; font-size: 1.8rem; }
+.accessibility-settings p { margin: 12px 0; }
+.accessibility-settings fieldset { margin: 24px 0; padding: 16px; border: 1px solid #a99d8d; }
+.accessibility-settings legend { padding: 0 8px; font-weight: bold; }
+.accessibility-settings .settings-motion, .accessibility-settings .settings-key {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 48px;
+}
+.accessibility-settings .settings-motion { justify-content: flex-start; }
+.accessibility-settings input { width: 24px; height: 24px; }
+.accessibility-settings select, .accessibility-settings button {
+  min-height: 44px;
+  padding: 8px 12px;
+  color: #fff4e6;
+  background: #253b37;
+  border: 1px solid #d7c9b5;
+  font: inherit;
+}
+.accessibility-settings button { margin: 8px 12px 8px 0; cursor: pointer; }
+.accessibility-settings :focus-visible { outline: 3px solid #ffde8a; outline-offset: 3px; }
+.accessibility-settings .settings-status { min-height: 1.5em; }
+html.accessibility-reduced-motion *,
+html.accessibility-reduced-motion *::before,
+html.accessibility-reduced-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-iteration-count: 1 !important; scroll-behavior: auto !important; }
+}
+
+/* Keep remapped key names intact and suppress decorative full-screen flashes. */
+.hud-screen [data-binding].focus-key {
+  width: auto;
+  min-width: 12px;
+  padding-inline: 2px;
+  white-space: nowrap;
+}
+html.accessibility-reduced-motion .flash-red,
+html.accessibility-reduced-motion .flash-special { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .flash-red, .flash-special { display: none; }
+}
+/* Readable HUD labels and a 44px pause/mute target, without changing mobile positioning. */
+.hud-screen .hud-right .icon-btn { width: 44px; height: 44px; flex: none; }
+.hud-screen .ammo-label,
+.hud-screen .ammo-value small,
+.hud-screen .ability,
+.hud-screen .ab-key,
+.hud-screen .focus-head,
+.hud-screen .focus-key,
+.hud-screen .focus-pct,
+.hud-screen .hud-objective .obj-label,
+.hud-screen .hud-objective .obj-main,
+.hud-screen .hud-hints .hint-row,
+.hud-screen .time-meter .tm-head,
+.hud-screen .tm-state,
+.hud-screen .hud-stat .k,
+.online-hud .online-score-side,
+.online-hud .online-hud-state,
+.online-hud .online-hud-label,
+.online-hud .online-ammo-value small,
+.online-hud .online-focus-head,
+.online-hud .online-focus-max,
+.online-hud .online-ping,
+.online-hud .online-ping [data-ping-note],
+.online-hud .online-world,
+.online-hud .online-world-label,
+.online-hud .online-hud-hints,
+.online-hud .online-key,
+.online-hud .online-hud-touch { font-size: 0.75rem; }
+.hud-screen .focus-key { width: auto; height: auto; min-width: 1em; }
+
+/* Keep gameplay overlays inside the visible, safe viewport and reserve separate
+   lanes for the objective, boss and world-time indicators. */
+.screen.hud-screen {
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+}
+.hud-top {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  align-items: start;
+}
+.hud-center { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; min-width: 0; }
+.hud-center > * { grid-area: 1 / 1; max-width: 100%; }
+.hud-center .hud-objective { position: static; transform: none; min-width: 0; }
+.hud-center .boss-bar { position: static; transform: none; min-width: 0; width: min(440px, 100%); }
+.boss-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.boss-hp { flex: none; }
+
+@media (pointer: coarse) {
+  body.touch .hud-top { padding: 0; }
+  body.touch .hud-right .hud-stat { display: block; }
+  body.touch .hud-right { flex-wrap: wrap; justify-content: flex-end; max-width: 220px; }
+  body.touch .hud-objective { display: flex; }
+  body.touch .time-meter {
+    top: auto;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    width: min(180px, 28vw);
+    transform: translateX(-50%);
+  }
+  body.touch .t-fullscreen { width: 44px; height: 44px; bottom: 142px; }
+}
+
+@media (pointer: coarse) and (max-height: 560px), (pointer: coarse) and (orientation: landscape) {
+  body.touch .t-fullscreen { bottom: 122px; }
+}
+
+@media (pointer: coarse) and (orientation: portrait) {
+  body.touch .hud-top { grid-template-columns: minmax(0, 1fr) max-content; }
+  body.touch .hud-center { grid-column: 1 / -1; grid-row: 2; }
+  body.touch .hud-right { grid-column: 2; grid-row: 1; }
+  body.touch .hud-right { max-width: 190px; }
+  body.touch .time-meter { bottom: calc(190px + env(safe-area-inset-bottom)); width: 160px; }
+  body.touch .touch-stick {
+    width: clamp(64px, calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 252px), 124px);
+    height: auto;
+    aspect-ratio: 1;
+  }
+}
+
+.online-hud .online-forfeit { min-height: 44px; }
+
+/* Gameplay announcements occupy a separate central lane, above the bottom
+   meters and between the thumb controls. Menus retain their normal toast area. */
+body.playing .toast-wrap {
+  top: 50%;
+  bottom: auto;
+  max-height: 45dvh;
+  width: min(420px, calc(100vw - 32px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+  overflow: hidden;
+  transform: translate(-50%, -50%);
+}
+body.playing .toast { max-width: 100%; overflow-wrap: anywhere; }
+@media (pointer: coarse) and (orientation: landscape) {
+  body.touch.playing .toast-wrap {
+    left: calc(140px + env(safe-area-inset-left));
+    right: calc(240px + env(safe-area-inset-right));
+    width: auto;
+    transform: translateY(-50%);
+  }
+}

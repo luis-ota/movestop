@@ -81,3 +81,29 @@ describe('save: migração para a campanha de nove fases', () => {
     expect(loadSave().unlocked).toBe(9);
   });
 });
+
+describe('save: dificuldade padrão Normal', () => {
+  beforeEach(() => store.clear());
+
+  it('save novo começa no Normal', () => {
+    expect(defaultSave().difficulty).toBe('normal');
+    expect(loadSave().difficulty).toBe('normal');
+  });
+
+  it('save antigo, sem o campo de dificuldade, abre no Normal', () => {
+    const old = { ...defaultSave() } as Record<string, unknown>;
+    delete old.difficulty;
+    store.set(KEY, JSON.stringify(old));
+    expect(loadSave().difficulty).toBe('normal');
+  });
+
+  it('save com Difícil continua no Difícil', () => {
+    withRaw({ difficulty: 'hard' });
+    expect(loadSave().difficulty).toBe('hard');
+  });
+
+  it('dificuldade inválida volta ao Normal', () => {
+    withRaw({ difficulty: 'medium' });
+    expect(loadSave().difficulty).toBe('normal');
+  });
+});
