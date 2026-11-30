@@ -1552,8 +1552,8 @@
 @media (pointer: coarse) and (orientation: landscape) {
   .online-hud-base {
     bottom: calc(9px + env(safe-area-inset-bottom));
-    flex-direction: row;
-    gap: 9px;
+    flex-direction: column;
+    gap: 4px;
   }
 }
 

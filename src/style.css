@@ -3832,3 +3832,45 @@ html.accessibility-reduced-motion .flash-special { display: none; }
 .online-hud .online-key,
 .online-hud .online-hud-touch { font-size: 0.75rem; }
 .hud-screen .focus-key { width: auto; height: auto; min-width: 1em; }
+
+/* Keep gameplay overlays inside the visible, safe viewport and reserve separate
+   lanes for the objective, boss and world-time indicators. */
+.screen.hud-screen {
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+}
+.hud-top { position: relative; }
+.hud-objective { position: absolute; left: 50%; transform: translateX(-50%); }
+.screen.active > .boss-bar { animation: none; }
+.boss-bar {
+  top: calc(max(12px, env(safe-area-inset-top)) + 58px);
+  width: min(440px, 40vw);
+}
+
+@media (pointer: coarse) {
+  body.touch .hud-top { padding: 0; }
+  body.touch .hud-right .hud-stat { display: block; }
+  body.touch .hud-right { flex-wrap: wrap; justify-content: flex-end; max-width: 220px; }
+  body.touch .hud-objective { display: flex; }
+  body.touch .time-meter {
+    top: auto;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    width: min(180px, 28vw);
+    transform: translateX(-50%);
+  }
+  body.touch .t-fullscreen { width: 44px; height: 44px; bottom: 142px; }
+}
+
+@media (pointer: coarse) and (max-height: 560px), (pointer: coarse) and (orientation: landscape) {
+  body.touch .t-fullscreen { bottom: 122px; }
+}
+
+@media (pointer: coarse) and (orientation: portrait) {
+  body.touch .hud-top { flex-wrap: wrap; }
+  body.touch .hud-objective { position: static; transform: none; order: 3; margin-inline: auto; }
+  body.touch .hud-right { max-width: 190px; }
+  body.touch .time-meter { bottom: calc(190px + env(safe-area-inset-bottom)); width: 160px; }
+  .boss-bar { top: calc(max(12px, env(safe-area-inset-top)) + 190px); width: min(260px, 65vw); }
+}
+
+.online-hud .online-forfeit { min-height: 44px; }
