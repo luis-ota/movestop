@@ -59,8 +59,13 @@ try {
   if (!profile?.invert[0]) throw new Error('Generic axis calibration was not saved.');
   await button('Reset all controls').click(); await assertText('Change Fire mouse binding', 'Left mouse');
   await page.goto(`file://${dir}/ui.html`);
+  await page.evaluate(() => (window as any).ui.showShop('personagens'));
+  if (!(await page.locator('[data-screen="shop"]').innerText()).includes('DAIMYO')) throw new Error('Earned shop is unavailable before controls.');
+  await page.evaluate(() => (window as any).ui.showMenu());
   await page.locator('[data-screen="menu"] [data-action="settings"]').click();
   await page.getByRole('heading', { name: 'Controls' }).waitFor();
+  await button('Change Fire mouse binding').click();
+  await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   if (!await page.locator('[data-screen="menu"] [data-action="settings"]').evaluate(element => element === document.activeElement)) throw new Error('Menu focus was not restored.');
   await page.evaluate(() => (window as unknown as { ui: { showPause(): void } }).ui.showPause());
@@ -69,6 +74,7 @@ try {
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   if (!await page.locator('[data-screen="pause"] [data-action="settings"]').evaluate(element => element === document.activeElement)) throw new Error('Pause focus was not restored.');
   await page.evaluate(() => { const ui = (window as any).ui; ui.showHUD(); ui.showMouseFeedback('slash'); });
+  if (!(await page.locator('[data-screen="hud"]').isVisible())) throw new Error('HUD not visible after controls return.');
   if (await page.locator('#crosshair').evaluate(element => element.classList.contains('parry'))) throw new Error('Slash incorrectly showed parry feedback.');
   await page.evaluate(() => (window as any).ui.showMouseFeedback('parry'));
   if (!await page.locator('#crosshair').evaluate(element => element.classList.contains('parry'))) throw new Error('Parry feedback was not shown.');
