@@ -1,4 +1,5 @@
 import './style.css';
+import './ui/first-play-tutorial.css';
 import { Game, type GameResult, type Loadout } from './game/game';
 import { UI, placeCrosshair, type DeathView, type UIActions, type WinView } from './ui/ui';
 import { loadSave, persist } from './game/save';
@@ -20,6 +21,10 @@ import { installKeyboardMapping } from './game/keyboard-mapping';
 import { guardGlobalKeyDown } from './game/keyboard-context';
 import { loadControls, padKey } from './game/control-preferences';
 import { installMouseInput } from './game/mouse-input';
+import { reducedMotionEnabled } from './game/settings';
+import { shouldShowFirstPlayTutorial, TutorialPreference } from './game/tutorial-preferences';
+import { mountFirstPlayTutorial, type FirstPlayTutorial } from './ui/first-play-tutorial';
+import { tutorialController, type TutorialBindings, type TutorialInteraction } from './ui/tutorial-model';
 
 try {
   await document.fonts.load('700 120px "Noto Serif JP"');
@@ -33,6 +38,9 @@ const onlineRoot = document.getElementById('online-ui') as HTMLElement;
 
 const save = loadSave();
 const controls = loadControls();
+const tutorialPreference = new TutorialPreference();
+let firstPlayTutorial: FirstPlayTutorial | null = null;
+let tutorialLastInteraction: TutorialInteraction = null;
 let reviveCount = 0;
 let currentLevelId = 1;
 let lastDeath: DeathView | null = null;
@@ -129,6 +137,12 @@ function syncFullscreenButton(): void {
 
 document.addEventListener('fullscreenchange', syncFullscreenButton);
 document.addEventListener('webkitfullscreenchange', syncFullscreenButton);
+window.addEventListener('pointerdown', (event) => {
+  tutorialLastInteraction = event.pointerType === 'touch' ? 'touch' : 'mouse';
+}, { capture: true, passive: true });
+window.addEventListener('keydown', () => {
+  tutorialLastInteraction = 'keyboard';
+}, { capture: true, passive: true });
 
 let ui!: UI;
 let game!: Game;
@@ -185,8 +199,7 @@ const actions: UIActions = {
     startLevel(index);
   },
   begin: () => {
-    game.beginPlay();
-    ui.showHUD();
+    beginCampaignPlay();
   },
   setDifficulty: (difficulty) => setDifficulty(difficulty),
   pause: () => {
@@ -575,6 +588,51 @@ function startLevel(index: number): void {
   game.startLevel(index);
 }
 
+function tutorialBindings(): TutorialBindings {
+  let detected: TutorialBindings['controller'] = null;
+  try {
+    for (const pad of navigator.getGamepads?.() ?? []) {
+      detected = tutorialController(pad, controls);
+      if (detected) break;
+    }
+  } catch { /* Controller access is optional; keyboard and pointer hints remain available. */ }
+  return { keys: save.accessibility.keys, mouse: controls.mouse, controller: detected };
+}
+
+/** The first campaign entry stays paused from briefing, before wave/input activation. */
+function beginCampaignPlay(): void {
+  if (firstPlayTutorial || duelActive || game.getState() !== 'briefing') return;
+  if (!shouldShowFirstPlayTutorial(tutorialPreference.hasSeen, 'briefing', onlineUI.visible)) {
+    game.beginPlay();
+    ui.showHUD();
+    return;
+  }
+  releaseKeyboard();
+  mouseInput.release();
+  suspendController();
+  ui.hideScreens();
+  game.pause();
+  firstPlayTutorial = mountFirstPlayTutorial({
+    getBindings: tutorialBindings,
+    getReducedMotion: () => reducedMotionEnabled(save.accessibility.reducedMotion, window.matchMedia('(prefers-reduced-motion: reduce)').matches),
+    getLastInteraction: () => tutorialLastInteraction,
+    onFinish: () => {
+      const persisted = tutorialPreference.markSeen();
+      firstPlayTutorial = null;
+      releaseKeyboard();
+      mouseInput.release();
+      suspendController();
+      game.releaseInputs();
+      game.resume(); // Restores briefing, never an unrelated playing/paused state.
+      game.beginPlay();
+      ui.showHUD();
+      canvas.tabIndex = -1;
+      canvas.focus({ preventScroll: true });
+      if (!persisted) ui.toast('Tutorial finished for this session. Browser storage is unavailable; it may return after reload.');
+    },
+  });
+}
+
 function startNextLevel(): void {
   const cleared = (id: number) => (save.stars[id] ?? 0) > 0;
   let next = 0;
@@ -751,7 +809,7 @@ function toggleMute(): void {
 // Translate physical bindings into the existing campaign and duel input vocabulary.
 // The game remains responsible for all action validation and online authority.
 let keyboardFireTarget: 'duel' | 'campaign' | null = null;
-releaseKeyboard = installKeyboardMapping(window, () => duelActive ? 'duel' : ui.getActiveScreen() === 'hud' ? 'campaign' : '', () => save.accessibility.keys, undefined, on => {
+releaseKeyboard = installKeyboardMapping(window, () => firstPlayTutorial ? '' : duelActive ? 'duel' : ui.getActiveScreen() === 'hud' ? 'campaign' : '', () => save.accessibility.keys, undefined, on => {
   if (on) keyboardFireTarget = duelActive && duelInput ? 'duel' : 'campaign';
   if (keyboardFireTarget === 'duel') duelInput?.setFiring(on, 'keyboard');
   else if (keyboardFireTarget === 'campaign') campaignInputs.setFire('keyboard', on);
@@ -759,6 +817,7 @@ releaseKeyboard = installKeyboardMapping(window, () => duelActive ? 'duel' : ui.
 }).release;
 
 window.addEventListener('keydown', guardGlobalKeyDown((e) => {
+  if (firstPlayTutorial) return;
   if (ui.getActiveScreen() === 'settings') {
     if (e.code === 'Escape') {
       ui.closeSettings();
