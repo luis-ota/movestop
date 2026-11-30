@@ -26,6 +26,7 @@ import { updateBindingHints } from './binding-hints';
 import { DIFFICULTIES, DIFFICULTY_ORDER, getDifficulty, isDifficulty, type Difficulty } from '../game/difficulty';
 import type { HudState, LevelInfo } from '../game/game';
 import { formatBRL, recoveryKey, restorePayments, syncPayments, paidWallet, savedRecoveryKey, RecoveryKeyReplacementError, paymentsAvailable } from '../game/payments';
+import { purchaseSource, type PurchaseSource } from '../game/shop-economy';
 import * as THREE from 'three';
 import { PlayerAvatar } from '../game/voxel';
 import { bindTouchLifecycle, duelTouchHud, emptyTouchHud, renderTouchHud, TouchFireSources, loadDragToFire, saveDragToFire } from './mobile-controls';
@@ -67,7 +68,7 @@ export interface UIActions {
   retry: () => void;
   revive: () => void;
   reviveShop: () => void;
-  buyItem: (id: string) => Promise<boolean>;
+  buyItem: (id: string, source: PurchaseSource) => Promise<boolean>;
   equipItem: (id: string) => boolean;
   confirmPack: (id: string) => Promise<{ ok: boolean; pending?: boolean; error?: string }>;
   toggleMute: () => void;
@@ -449,9 +450,11 @@ export class UI {
         }
         break;
       case 'confirm-item': {
+        const source = el.dataset.source;
+        if (source !== 'earned' && source !== 'paid') break;
         if ((el as HTMLButtonElement).disabled) break;
         (el as HTMLButtonElement).disabled = true;
-        if (await this.actions.buyItem(id)) {
+        if (await this.actions.buyItem(id, source)) {
           this.closeModal();
           this.toast('Item unlocked', true);
           this.refreshCurrent();
@@ -723,7 +726,7 @@ export class UI {
     });
   }
 
-  private refreshCurrent(): void {
+  refreshCurrent(): void {
     if (this.active === 'shop') this.showShop(this.tab);
     else if (this.active === 'roster') this.showRoster();
     else if (this.active === 'levels') this.showLevels();
@@ -1441,7 +1444,8 @@ export class UI {
     if (!item) return;
     const save = this.getSave();
     const missing = Math.max(0, item.price - save.coins);
-    const affordable = missing === 0;
+    const source = purchaseSource(item.price, save.coins, paidWallet(), paymentsAvailable(), item.id !== 'skin-daimyo');
+    const remaining = source === 'paid' ? paidWallet().balance - item.price : save.coins - item.price;
     this.modal.innerHTML = `<div class="modal-panel">
       <div class="modal-head">
         <span class="modal-kicker">Desbloquear item</span>
@@ -1452,8 +1456,8 @@ export class UI {
       <p class="m-desc">${item.type === 'skin' ? `<b>${item.perkName}</b> · ${item.perkDesc}<br>` : ''}${item.desc}</p>
       <div class="checkout-line"><span class="k">Preço</span><span class="v">${coin}${fmtCoins(item.price)}</span></div>
       ${
-        affordable
-          ? `<div class="coin-big" style="justify-content:flex-start"><span class="k" style="font-family:var(--mono);font-size:9px;letter-spacing:.14em;opacity:.55">Saldo após</span><span class="n" style="font-size:22px">${fmtCoins(save.coins - item.price)}</span></div><button class="btn wide" data-action="confirm-item" data-id="${item.id}">Confirmar compra</button>`
+        source
+          ? `<div class="coin-big" style="justify-content:flex-start"><span class="k" style="font-family:var(--mono);font-size:9px;letter-spacing:.14em;opacity:.55">${source === 'paid' ? 'Paid' : 'Earned'} coins after</span><span class="n" style="font-size:22px">${fmtCoins(remaining)}</span></div><button class="btn wide" data-action="confirm-item" data-source="${source}" data-id="${item.id}">Confirm with ${source} coins</button>`
           : `<div class="demo-note">Not enough coins · ${fmtCoins(missing)} more needed. Complete levels to earn coins.</div>${paymentsAvailable() ? '<button class="btn gold wide" data-action="go-packs">View coin packs</button>' : ''}`
       }
       <button class="btn ghost sm wide" style="margin-top:8px" data-action="close-modal">Cancelar</button>

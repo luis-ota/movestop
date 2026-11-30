@@ -2,11 +2,12 @@ import './style.css';
 import { Game, type GameResult, type Loadout } from './game/game';
 import { UI, placeCrosshair, type DeathView, type UIActions, type WinView } from './ui/ui';
 import { loadSave, persist } from './game/save';
-import { findItem, findPack, findSkin, findTheme, findTrail, REVIVE_COST, REVIVE_COST_STEP } from './game/catalog';
+import { DEFAULT_SKIN, DEFAULT_THEME, DEFAULT_TRAIL, findItem, findPack, findSkin, findTheme, findTrail, REVIVE_COST, REVIVE_COST_STEP } from './game/catalog';
 import { LEVELS } from './game/levels';
 import { isDifficulty, type Difficulty } from './game/difficulty';
 import { audio } from './game/audio';
 import { purchasePack, paidWallet, observePayments, buyPaidItem, paymentsAvailable } from './game/payments';
+import { purchaseSource, type PurchaseSource } from './game/shop-economy';
 import { DuelClient, type DuelEndInfo } from './multiplayer/duel-client';
 import { DuelInput } from './multiplayer/duel-input';
 import { ControllerInput, ControllerPoller } from './game/controller-input';
@@ -44,12 +45,21 @@ let duelLocalId = '';
 let lastDuelScore: [number, number] = [0, 0];
 let lastQueueAt = 0;
 
+function effectiveSave() {
+  const owned = [...new Set([...save.owned, ...paidWallet().items])];
+  const selected = (id: string, type: 'skin' | 'theme' | 'trail', fallback: string) =>
+    owned.includes(id) && findItem(id)?.type === type ? id : fallback;
+  return { ...save, owned, skin: selected(save.skin, 'skin', DEFAULT_SKIN),
+    theme: selected(save.theme, 'theme', DEFAULT_THEME), trail: selected(save.trail, 'trail', DEFAULT_TRAIL) };
+}
+
 function buildLoadout(): Loadout {
+  const effective = effectiveSave();
   return {
-    skin: findSkin(save.skin),
-    theme: findTheme(save.theme),
-    trail: findTrail(save.trail),
-    upgrades: [...save.owned, ...paidWallet().items].filter((id) => id.startsWith('up-')),
+    skin: findSkin(effective.skin),
+    theme: findTheme(effective.theme),
+    trail: findTrail(effective.trail),
+    upgrades: effective.owned.filter((id) => findItem(id)?.type === 'upgrade'),
     difficulty: save.difficulty,
   };
 }
@@ -216,7 +226,7 @@ const actions: UIActions = {
     ui.showShop('moedas');
     ui.toast(`Faltam ${missing.toLocaleString('pt-BR')} moedas`, true);
   },
-  buyItem: (id) => buyItem(id),
+  buyItem: (id, source) => buyItem(id, source),
   equipItem: (id) => equipItem(id),
   confirmPack: (id) => confirmPack(id),
   toggleMute: () => toggleMute(),
@@ -262,15 +272,12 @@ const actions: UIActions = {
   fullscreen: () => toggleFullscreen(),
 };
 
-ui = new UI(uiRoot, () => ({ ...save, coins: save.coins, owned: [...new Set([...save.owned, ...paidWallet().items])] }), actions);
+ui = new UI(uiRoot, effectiveSave, actions);
 observePayments(() => {
   if (!paymentsAvailable()) return;
-  const owned = new Set([...save.owned, ...paidWallet().items]);
-  if (!owned.has(save.skin)) save.skin = 'skin-ronin';
-  if (!owned.has(save.theme)) save.theme = 'theme-washi';
-  if (!owned.has(save.trail)) save.trail = 'trail-tinta';
   ui.setCoins(save.coins);
   applyLoadout();
+  ui.refreshCurrent();
 });
 onlineUI = new OnlineUI(onlineRoot, {
   quickMatch: () => queueOnline(),
@@ -437,7 +444,7 @@ function queueOnline(room: string | null = null, create = false): void {
   lastDuelScore = [0, 0];
   onlineUI.showLobby('connecting');
   const client = createDuelClient();
-  client.connect(findSkin(save.skin).name, save.skin);
+  client.connect(findSkin(effectiveSave().skin).name, effectiveSave().skin);
   if (room) {
     lastRoomCode = room;
     client.joinRoom(room);
@@ -463,7 +470,7 @@ function startDuelMatch(side: 0 | 1): void {
   duelResultShown = false;
   duelLocalId = duelClient.localId ?? duelLocalId;
   ui.hideScreens();
-  game.startDuel(side, findSkin(save.skin));
+  game.startDuel(side, findSkin(effectiveSave().skin));
   onlineUI.showDuel();
   document.body.classList.add('playing', 'duel');
   const crosshair = document.getElementById('crosshair');
@@ -599,7 +606,7 @@ function equipItem(id: string, doPersist = true): boolean {
   return true;
 }
 
-async function buyItem(id: string): Promise<boolean> {
+async function buyItem(id: string, confirmedSource: PurchaseSource): Promise<boolean> {
   const item = findItem(id);
   if (!item) return false;
   if ([...save.owned, ...paidWallet().items].includes(id)) return equipItem(id);
@@ -607,20 +614,21 @@ async function buyItem(id: string): Promise<boolean> {
     ui.toast('This item is not available for purchase.', true);
     return false;
   }
-  if (save.coins < item.price) {
-    if (paymentsAvailable() && paidWallet().balance >= item.price && !paidWallet().review) {
-      try {
-        await buyPaidItem(id);
-        if (item.type !== 'upgrade') equipItem(id);
-        applyLoadout();
-        return true;
-      } catch {
-        ui.toast('Purchase could not be confirmed. Refresh purchases and retry.', true);
-        return false;
-      }
-    }
-    ui.toast('Not enough earned coins. Complete levels to earn more.', true);
+  const source = purchaseSource(item.price, save.coins, paidWallet(), paymentsAvailable(), item.id !== 'skin-daimyo');
+  if (!source || source !== confirmedSource) {
+    ui.toast('Balance changed or is insufficient. Review the purchase and try again.', true);
     return false;
+  }
+  if (source === 'paid') {
+    try {
+      await buyPaidItem(id);
+      if (item.type !== 'upgrade') equipItem(id);
+      applyLoadout();
+      return true;
+    } catch {
+      ui.toast('Purchase could not be confirmed. Refresh purchases and retry.', true);
+      return false;
+    }
   }
   save.coins -= item.price;
   save.owned.push(id);
@@ -676,7 +684,7 @@ function handleWin(result: GameResult): void {
   const unlockedBefore = save.unlocked;
   save.unlocked = Math.min(LEVELS.length, Math.max(save.unlocked, level.id + 1));
   const base = firstClear ? level.reward : 40;
-  const coinMult = findSkin(save.skin).coinMult ?? 1;
+  const coinMult = findSkin(effectiveSave().skin).coinMult ?? 1;
   const coinsEarned = Math.round((base + result.fragments * 15) * coinMult);
   save.coins += coinsEarned;
   save.plays += 1;

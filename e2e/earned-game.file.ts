@@ -19,6 +19,55 @@ const css = await Bun.file('src/style.css').text();
 await writeFile(join(dir, 'index.html'), `<html><head><style>${css}</style></head><body><canvas id="stage"></canvas><div id="ui"></div><div id="online-ui"></div><div id="boot"></div><script type="module" src="./game.js"></script></body></html>`);
 const browser = await chromium.launch({ headless: true, args: ['--allow-file-access-from-files', '--enable-unsafe-swiftshader'] });
 try {
+  const selectionPage = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  await selectionPage.addInitScript(() => {
+    if (localStorage.getItem('movestop.save.v1')) return;
+    localStorage.setItem('movestop.payment-recovery.v1', 'b'.repeat(64));
+    localStorage.setItem('movestop.save.v1', JSON.stringify({ version: 2, coins: 300,
+      owned: ['skin-ronin', 'theme-washi', 'trail-tinta'], skin: 'skin-daimyo', theme: 'theme-neon', trail: 'trail-plasma',
+      unlocked: 1, stars: {}, best: {}, purchases: ['original-record'] }));
+  });
+  await selectionPage.goto(`file://${join(dir, 'index.html')}`);
+  await selectionPage.waitForFunction(() => !!(window as any).__MOVESTOP__ && !!(window as any).fixturePaidWallet);
+  const checkSelection = await selectionPage.evaluate(() => {
+    const m = (window as any).__MOVESTOP__;
+    const ids = () => [m.game.loadout.skin.id, m.game.loadout.theme.id, m.game.loadout.trail.id];
+    const fallback = ids();
+    m.ui.showRoster();
+    const effectiveUI = document.querySelector('[data-screen="roster"] [data-id="skin-ronin"]')?.textContent;
+    const original = JSON.stringify([m.save.skin, m.save.theme, m.save.trail]);
+    const wallet = (window as any).fixturePaidWallet;
+    wallet.items.push('skin-daimyo', 'theme-neon', 'trail-plasma');
+    m.applyLoadout();
+    const verified = ids();
+    wallet.items.length = 0;
+    m.applyLoadout();
+    const lost = ids();
+    m.save.owned.push('skin-daimyo');
+    m.applyLoadout();
+    const locallyOwned = ids();
+    m.save.skin = 'theme-neon';
+    m.save.owned.push('theme-neon');
+    m.save.theme = 'unknown-theme';
+    m.applyLoadout();
+    const invalid = ids();
+    return { fallback, effectiveUI, original, verified, lost, locallyOwned, invalid,
+      stored: localStorage.getItem('movestop.save.v1'), key: localStorage.getItem('movestop.payment-recovery.v1') };
+  });
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  const base = ['skin-ronin', 'theme-washi', 'trail-tinta'];
+  if (!same(checkSelection.fallback, base) || !same(checkSelection.lost, base) || !same(checkSelection.invalid, base)) throw new Error('Unowned or invalid selection applied');
+  if (!checkSelection.effectiveUI?.includes('Equipado')) throw new Error('UI does not show effective fallback');
+  if (!same(checkSelection.verified, ['skin-daimyo', 'theme-neon', 'trail-plasma']) || !same(checkSelection.locallyOwned, ['skin-daimyo', 'theme-washi', 'trail-tinta'])) throw new Error('Owned selection not applied');
+  if (checkSelection.original !== JSON.stringify(['skin-daimyo', 'theme-neon', 'trail-plasma']) || checkSelection.key !== 'b'.repeat(64)) throw new Error('Saved selection or key changed');
+  await selectionPage.reload();
+  await selectionPage.waitForFunction(() => !!(window as any).__MOVESTOP__);
+  const reloaded = await selectionPage.evaluate(() => {
+    const m = (window as any).__MOVESTOP__;
+    return { selected: [m.save.skin, m.save.theme, m.save.trail], applied: [m.game.loadout.skin.id, m.game.loadout.theme.id, m.game.loadout.trail.id], stored: localStorage.getItem('movestop.save.v1') };
+  });
+  if (!same(reloaded.selected, ['skin-daimyo', 'theme-neon', 'trail-plasma']) || !same(reloaded.applied, base) || reloaded.stored !== checkSelection.stored) throw new Error('Reload did not preserve and gate selection');
+  await selectionPage.close();
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   const requests: string[] = [];
   const errors: string[] = [];
@@ -48,12 +97,15 @@ try {
   if (!(await page.locator('#modal').innerText()).includes('Not enough coins')) throw new Error('Earned balance must control affordability');
   if (await page.locator('#modal [data-action="confirm-item"]').count()) throw new Error('Paid balance made an item affordable');
   await page.evaluate(() => {
-    const button = document.createElement('button');
-    button.dataset.action = 'confirm-item';
-    button.dataset.id = 'skin-daimyo';
-    document.querySelector('#ui')!.append(button);
-    button.click();
-    button.remove();
+    for (const source of ['earned', 'paid']) {
+      const button = document.createElement('button');
+      button.dataset.action = 'confirm-item';
+      button.dataset.source = source;
+      button.dataset.id = 'skin-daimyo';
+      document.querySelector('#ui')!.append(button);
+      button.click();
+      button.remove();
+    }
   });
   if (await page.evaluate(() => (window as any).__MOVESTOP__.save.coins) !== start.coins) throw new Error('Stale action spent coins');
   await page.locator('#modal [data-action="close-modal"]').first().dispatchEvent('click');
