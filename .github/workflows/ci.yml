@@ -82,7 +82,7 @@ jobs:
           provenance: false
           sbom: false
 
-      - name: Verify production image origin policy offline
+      - name: Verify production image origin policy and Stripe gate offline
         timeout-minutes: 2
         run: |
           docker image inspect movestop:ci --format 'Image ID: {{.Id}}'

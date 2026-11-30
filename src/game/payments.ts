@@ -1,6 +1,7 @@
 export interface PaidWallet { balance: number; items: string[]; review: boolean }
 export interface PaymentReceipt { id: string; pack: string; status: string; revoked: boolean }
-export const STRIPE_ENABLED = import.meta.env.VITE_STRIPE_ENABLED === '1';
+/** The public build marker is the same value used by all client payment gates. */
+export const STRIPE_ENABLED = ((globalThis as typeof globalThis & { __MOVESTOP_STRIPE_ENABLED__: boolean }).__MOVESTOP_STRIPE_ENABLED__ = import.meta.env.VITE_STRIPE_ENABLED === '1');
 let available = false;
 export function paymentsAvailable(): boolean { return STRIPE_ENABLED && available; }
 async function checkAvailability(): Promise<boolean> {

@@ -14,4 +14,12 @@ assert.equal(isOriginAllowed('https://server.example', request, ORIGIN_POLICY), 
 for (const origin of [null, '', 'http://localhost:5173', 'https://untrusted.example']) {
   assert.equal(isOriginAllowed(origin, request, ORIGIN_POLICY), false, `Unexpectedly allowed origin: ${origin}`);
 }
-console.log(`Production image origin policy passed; server bundle SHA-256: ${new Bun.CryptoHasher('sha256').update(bundle).digest('hex')}`);
+const clientConfig = JSON.parse(await readFile('/app/stripe-client-enabled.json', 'utf8'));
+assert.equal(clientConfig.enabled, false, 'Release image must disable client Stripe payments');
+const clients = await Array.fromAsync(new Bun.Glob('assets/*.js').scan({ cwd: '/app/dist', onlyFiles: true }));
+assert.ok(clients.length > 0, 'Image must contain a client JavaScript bundle');
+for (const path of clients) {
+  const client = await readFile(`/app/dist/${path}`, 'utf8');
+  assert.match(client, /__MOVESTOP_STRIPE_ENABLED__\s*=\s*(?:!1|false)/, 'Client bundle must gate Stripe off');
+}
+console.log(`Production image origin policy passed; server bundle SHA-256: ${new Bun.CryptoHasher('sha256').update(bundle).digest('hex')}; client Stripe disabled`);

@@ -14,6 +14,8 @@ COPY src ./src
 COPY server ./server
 ARG VITE_STRIPE_ENABLED=0
 RUN bun run build
+# Keep a build-generated, non-secret marker for offline release verification.
+RUN bun -e 'const marker = process.env.VITE_STRIPE_ENABLED === "1" ? "true" : "false"; await Bun.write("/tmp/stripe-client-enabled.json", JSON.stringify({ enabled: marker === "true" }))'
 # Strict server typecheck before packaging the runtime.
 RUN bun run typecheck:server
 # Bundle the server, Stripe SDK and PostgreSQL client.
@@ -23,6 +25,9 @@ RUN bun build server/index.ts --target=bun --define 'process.env.NODE_ENV="produ
 # --- runtime: Bun executes TypeScript directly, no client node_modules needed -
 FROM oven/bun:1.4.4-alpine AS runtime
 WORKDIR /app
+ARG VITE_STRIPE_ENABLED=0
+COPY --from=build /tmp/stripe-client-enabled.json /app/stripe-client-enabled.json
+LABEL org.movestop.client.stripe-enabled=$VITE_STRIPE_ENABLED
 
 ENV NODE_ENV=production \
     PORT=8788
