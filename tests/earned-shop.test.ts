@@ -11,7 +11,14 @@ describe('earned-only shop', () => {
   });
 
   test('disabled client payment functions do not touch browser storage or network', async () => {
-    expect(STRIPE_ENABLED).toBe(false);
+    if (STRIPE_ENABLED) {
+      const run = Bun.spawnSync([process.execPath, 'test', 'tests/earned-shop.test.ts'], {
+        env: { ...process.env, VITE_STRIPE_ENABLED: '0' }, timeout: 30_000,
+      });
+      if (run.exitCode !== 0) throw new Error(new TextDecoder().decode(run.stderr));
+      expect(run.exitCode).toBe(0);
+      return;
+    }
     // No browser globals are installed: touching storage, window, crypto, or fetch
     // before the disabled gate would reject or throw rather than pass this test.
     observePayments(() => { throw new Error('Unexpected wallet notification'); });

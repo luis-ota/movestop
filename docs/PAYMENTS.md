@@ -18,9 +18,12 @@ control. Never enable live payments without the existing release gates below.
 While disabled, the shop and HUD show and spend earned coins only. DAIMYO costs
 800 earned coins, just above the previous highest-priced character (720). Default
 items remain free and owned. Existing payment records and recovery keys are not
-deleted or converted. The old client did not cache verified paid entitlements, so
-offline availability of previously purchased items cannot be guaranteed while
-payment sync is disabled; resolve this explicitly before production rollout.
+deleted, converted, or revoked on the server. Locally owned IDs and any already
+verified in-memory entitlements remain usable. The old client did not cache
+verified paid entitlements, so a paid item absent from those local sources cannot
+be restored or verified while payment sync is disabled. No purchases are assumed
+to exist or not exist, and no unverified entitlement is granted. Account for this
+limitation before production rollout.
 
 The Bun HTTP process routes `/api/payments/*` to the payment service in the same
 process. It is not a separate process or service, so its failures are not isolated.

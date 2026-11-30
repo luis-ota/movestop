@@ -75,7 +75,15 @@ describe('webhook permanent versus transient failures', () => {
   });
 });
 
-describe.skipIf(!STRIPE_ENABLED)('recovery key replacement safeguard (enabled client)', () => {
+if (!STRIPE_ENABLED) {
+  it('runs the enabled-client recovery safeguards in an isolated process', () => {
+    const run = Bun.spawnSync([process.execPath, 'test', 'tests/payments-hardening.test.ts'], {
+      env: { ...process.env, VITE_STRIPE_ENABLED: '1' }, timeout: 30_000,
+    });
+    if (run.exitCode !== 0) throw new Error(new TextDecoder().decode(run.stderr));
+    expect(run.exitCode).toBe(0);
+  }, 30_000);
+} else describe('recovery key replacement safeguard (enabled client)', () => {
   const stored = new Map<string, string>();
   const originalStorage = globalThis.localStorage;
   const originalFetch = globalThis.fetch;
