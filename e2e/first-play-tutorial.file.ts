@@ -2,6 +2,7 @@
 import { chromium, type Page } from 'playwright';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { assertNoTutorialWebSockets, trackTutorialWebSockets } from './tutorial-network';
 
 const dir = resolve(process.env.TUTORIAL_ARTIFACT_DIR ?? '/tmp/opencode/movestop-first-tutorial-evidence');
 await mkdir(dir, { recursive: true });
@@ -18,7 +19,7 @@ await writeFile(`${dir}/index.html`, `<!doctype html><html lang="en"><head><meta
 const checks: string[] = [];
 function check(name: string, result: unknown): asserts result { if (!result) throw Error(name); checks.push(name); console.log(`PASS ${name}`); }
 const browser = await chromium.launch({ headless: true, args: ['--allow-file-access-from-files', '--enable-unsafe-swiftshader'] });
-const errors: string[] = [], external: string[] = [], warnings: string[] = [];
+const errors: string[] = [], external: string[] = [], warnings: string[] = [], webSocketUrls: string[] = [];
 async function page(options: { marker?: string; denied?: boolean; controller?: boolean; coarse?: boolean } = {}): Promise<Page> {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, hasTouch: options.coarse, isMobile: options.coarse });
   page.on('pageerror', error => errors.push(error.message));
@@ -27,7 +28,8 @@ async function page(options: { marker?: string; denied?: boolean; controller?: b
     else if (message.type() === 'warning') warnings.push(message.text());
   });
   page.on('requestfailed', request => errors.push(`${request.url()}: ${request.failure()?.errorText}`));
-  page.on('request', request => { if (/^https?:|^wss?:/.test(request.url())) external.push(request.url()); });
+  page.on('request', request => { if (/^https?:/.test(request.url())) external.push(request.url()); });
+  trackTutorialWebSockets(page, webSocketUrls);
   await page.addInitScript(({ marker, denied, controller }) => {
     // Select the shipped low-quality renderer on software-only CI hardware.
     Object.defineProperty(navigator, 'hardwareConcurrency', { configurable: true, value: 2 });
@@ -44,7 +46,8 @@ async function page(options: { marker?: string; denied?: boolean; controller?: b
       original.call(this, key, value);
     };
     (window as any).fixtureController = controller;
-    Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => (window as any).fixtureController ? [{ id: 'Sony DualSense', mapping: 'standard', index: 0, connected: true, axes: [0, 0, 0, 0], buttons: Array.from({ length: 16 }, () => ({ pressed: false, value: 0 })) }] : [] });
+    (window as any).fixtureHeldButtons = [];
+    Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => (window as any).fixtureController ? [{ id: 'Sony DualSense', mapping: 'standard', index: 0, connected: true, axes: [0, 0, 0, 0], buttons: Array.from({ length: 16 }, (_, index) => ({ pressed: (window as any).fixtureHeldButtons.includes(index), value: (window as any).fixtureHeldButtons.includes(index) ? 1 : 0 })) }] : [] });
   }, options);
   await page.goto(`file://${dir}/index.html`);
   await page.waitForFunction(() => !!(window as any).__MOVESTOP__, null, { timeout: 90_000 });
@@ -117,8 +120,11 @@ try {
   check('native Enter advances without a shot', await p.locator('dialog[data-step="flow"]').count() === 1 && (await state(p)).ammo === before.ammo);
   await p.screenshot({ path: `${dir}/desktop-iai.png` });
   const balances = await p.evaluate(() => { const s = (window as any).__MOVESTOP__.save; return JSON.stringify([s.coins, s.owned, s.purchases]); });
-  await p.getByRole('button', { name: 'Start match', exact: true }).click();
+  await p.getByRole('button', { name: 'Start match', exact: true }).focus();
+  await p.keyboard.press('Enter');
   check('completion enters gameplay and writes once', (await state(p)).state === 'playing' && (await state(p)).writes === 1);
+  const entered = await state(p);
+  check('completion with Enter remapped to Fire consumes no ammo or combat cooldown', entered.ammo === before.ammo && entered.dash === 0 && entered.slash === 0 && entered.parry === 0);
   check('completion preserves balances and ownership', balances === await p.evaluate(() => { const s = (window as any).__MOVESTOP__.save; return JSON.stringify([s.coins, s.owned, s.purchases]); }));
   check('focus leaves hidden briefing for game canvas', await p.locator('#stage').evaluate(el => el === document.activeElement));
   await begin(p);
@@ -163,6 +169,25 @@ try {
   await pad.screenshot({ path: `${dir}/reduced-motion-combat.png` });
   await pad.close();
 
+  const heldPad = await page({ controller: true }); await begin(heldPad);
+  const heldBefore = await state(heldPad);
+  await heldPad.evaluate(() => { (window as any).fixtureHeldButtons = [7, 2, 0]; });
+  await heldPad.waitForTimeout(120);
+  check('held controller fire slash and dash cannot act during tutorial', JSON.stringify(await state(heldPad)) === JSON.stringify(heldBefore));
+  await heldPad.getByRole('button', { name: 'Skip tutorial' }).click();
+  await heldPad.waitForTimeout(150);
+  const heldAfter = await state(heldPad);
+  check('Skip suppresses already-held controller triggers and action edges', heldAfter.ammo === heldBefore.ammo && heldAfter.slash === 0 && heldAfter.dash === 0);
+  await heldPad.evaluate(() => { (window as any).fixtureHeldButtons = []; });
+  await heldPad.waitForTimeout(100);
+  await heldPad.evaluate(() => { (window as any).fixtureHeldButtons = [7, 2, 0]; });
+  await heldPad.waitForFunction(() => {
+    const game = (window as any).__MOVESTOP__.game;
+    return game.player.fireCd > 0 && game.player.slashCd > 0 && game.player.dashCd > 0;
+  });
+  check('released and newly pressed controller actions work after Skip', (await state(heldPad)).ammo < heldBefore.ammo);
+  await heldPad.close();
+
   const mobile = await page({ coarse: true });
   for (const [width, height] of [[740, 360], [390, 844]]) {
     await mobile.setViewportSize({ width, height }); await begin(mobile);
@@ -180,12 +205,14 @@ try {
   }
   await mobile.close();
   check('no uncaught browser errors', errors.length === 0);
-  check('no HTTP/WebSocket traffic or paid/competitive calls', external.length === 0);
-  const paths = ['src/main.ts', 'src/game/tutorial-preferences.ts', 'src/ui/tutorial-model.ts', 'src/ui/first-play-tutorial.ts', 'src/ui/first-play-tutorial.css', 'e2e/first-play-tutorial.file.ts', 'tests/first-play-tutorial.test.ts', 'docs/FIRST-PLAY-TUTORIAL.md'];
+  check('no external HTTP requests', external.length === 0);
+  assertNoTutorialWebSockets(webSocketUrls);
+  check('dedicated WebSocket observer recorded no connections', webSocketUrls.length === 0);
+  const paths = ['src/main.ts', 'src/game/tutorial-preferences.ts', 'src/ui/tutorial-model.ts', 'src/ui/first-play-tutorial.ts', 'src/ui/first-play-tutorial.css', 'e2e/first-play-tutorial.file.ts', 'e2e/tutorial-network.ts', 'tests/tutorial-network.test.ts', 'tests/first-play-tutorial.test.ts', 'docs/FIRST-PLAY-TUTORIAL.md'];
   const files = await Promise.all(paths.map(async path => ({ path,
     gitBlob: Bun.spawnSync(['git', 'hash-object', path]).stdout.toString().trim(),
     sha256: new Bun.CryptoHasher('sha256').update(await Bun.file(path).arrayBuffer()).digest('hex') })));
   const revision = Bun.spawnSync(['git', 'rev-parse', 'HEAD']).stdout.toString().trim();
-  await writeFile(`${dir}/manifest.json`, JSON.stringify({ revision, browser: browser.version(), url: `file://${dir}/index.html`, checks, files, errors, warnings, external, note: 'Real entrypoint with DEV inspection only; Stripe disabled; simulated input devices; no server, physical hardware, or full-match acceptance.' }, null, 2));
+  await writeFile(`${dir}/manifest.json`, JSON.stringify({ revision, browser: browser.version(), url: `file://${dir}/index.html`, checks, files, errors, warnings, external, webSocketUrls, note: 'Real entrypoint with DEV inspection only; Stripe disabled; simulated input devices; no server, physical hardware, or full-match acceptance.' }, null, 2));
   console.log(`${checks.length} offline checks passed. Evidence: ${dir}`);
 } finally { await browser.close(); }
