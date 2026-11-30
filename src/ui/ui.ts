@@ -26,7 +26,8 @@ import type { CombatAction, ControlPreferences } from '../game/control-preferenc
 import { updateBindingHints } from './binding-hints';
 import { DIFFICULTIES, DIFFICULTY_ORDER, getDifficulty, isDifficulty, type Difficulty } from '../game/difficulty';
 import type { HudState, LevelInfo } from '../game/game';
-import { formatBRL, recoveryKey, restorePayments, syncPayments, paidWallet, savedRecoveryKey, RecoveryKeyReplacementError } from '../game/payments';
+import { formatBRL, recoveryKey, restorePayments, syncPayments, paidWallet, savedRecoveryKey, RecoveryKeyReplacementError, paymentsAvailable } from '../game/payments';
+import { purchaseSource, type PurchaseQuote } from '../game/shop-economy';
 import * as THREE from 'three';
 import { PlayerAvatar } from '../game/voxel';
 import { bindTouchLifecycle, duelTouchHud, emptyTouchHud, renderTouchHud, TouchFireSources, loadDragToFire, saveDragToFire } from './mobile-controls';
@@ -68,7 +69,7 @@ export interface UIActions {
   retry: () => void;
   revive: () => void;
   reviveShop: () => void;
-  buyItem: (id: string) => Promise<boolean>;
+  buyItem: (id: string, quote: PurchaseQuote) => Promise<boolean>;
   equipItem: (id: string) => boolean;
   confirmPack: (id: string) => Promise<{ ok: boolean; pending?: boolean; error?: string }>;
   toggleMute: () => void;
@@ -272,6 +273,7 @@ export class UI {
   private touchFireSources: TouchFireSources;
   private toasts!: HTMLElement;
   private currentPackId: string | null = null;
+  private itemQuote: PurchaseQuote | null = null;
   /** Valid restore key waiting for explicit replacement confirmation; never persisted. */
   private pendingRestoreKey: string | null = null;
   private afterModalRefresh = false;
@@ -454,9 +456,11 @@ export class UI {
         }
         break;
       case 'confirm-item': {
+        const quote = this.itemQuote;
+        if (!quote || quote.item !== id || !this.modal.contains(el) || !this.modal.classList.contains('active')) break;
         if ((el as HTMLButtonElement).disabled) break;
         (el as HTMLButtonElement).disabled = true;
-        if (await this.actions.buyItem(id)) {
+        if (await this.actions.buyItem(id, quote)) {
           this.closeModal();
           this.toast('Item unlocked', true);
           this.refreshCurrent();
@@ -465,16 +469,20 @@ export class UI {
         break;
       }
       case 'go-packs':
+        if (!paymentsAvailable()) break;
         this.closeModal();
         this.showShop('moedas');
         break;
       case 'buy-pack':
+        if (!paymentsAvailable()) break;
         this.openCheckout(id);
         break;
       case 'confirm-pack':
+        if (!paymentsAvailable()) break;
         void this.confirmCheckout();
         break;
       case 'restore-payments':
+        if (!paymentsAvailable()) break;
         this.modal.innerHTML = `<div class="modal-panel">
           <h3>Restore purchases</h3>
           <p class="m-desc">Paste your private recovery key. Anyone with this key can use your paid wallet. Never share it with support.</p>
@@ -485,6 +493,7 @@ export class UI {
         this.modal.classList.add('active');
         break;
       case 'restore-payments-confirm': {
+        if (!paymentsAvailable()) break;
         const input = this.modal.querySelector<HTMLInputElement>('#payment-recovery');
         if (!input) break;
         const candidate = input.value.trim();
@@ -503,6 +512,7 @@ export class UI {
         break;
       }
       case 'restore-payments-replace': {
+        if (!paymentsAvailable()) break;
         const checkbox = this.modal.querySelector<HTMLInputElement>('#payment-replace-backup');
         const candidate = this.pendingRestoreKey;
         if (!checkbox?.checked || !candidate) {
@@ -516,6 +526,7 @@ export class UI {
         break;
       }
       case 'refresh-payments':
+        if (!paymentsAvailable()) break;
         try {
           await syncPayments();
           this.refreshCurrent();
@@ -721,7 +732,7 @@ export class UI {
     });
   }
 
-  private refreshCurrent(): void {
+  refreshCurrent(): void {
     if (this.active === 'shop') this.showShop(this.tab);
     else if (this.active === 'roster') this.showRoster();
     else if (this.active === 'levels') this.showLevels();
@@ -894,10 +905,6 @@ export class UI {
       } else if (owned) {
         action = 'equip';
         label = 'Equipar';
-      } else if (skin.price === 0) {
-        action = 'buy-pack';
-        target = 'pack-founder';
-        label = 'Founder Pack';
       }
       return `<article class="shop-card char-card ${equipped ? 'equipped' : ''}">
         ${skin.tag ? `<span class="tag ${skin.tag === 'FOUNDER' ? 'gold' : 'hot'}">${skin.tag}</span>` : ''}
@@ -929,13 +936,14 @@ export class UI {
           <p>“O tempo não é seu inimigo. É o seu ritmo.”</p>
           <small>Cinco posturas. Um único instante. Todos desbloqueáveis jogando.</small>
         </div>
-        <div class="shop-note">Perks valem a partir da próxima fase iniciada. Nenhum personagem é exclusivo de dinheiro real — o DAIMYO vem no Founder Pack como bônus cosmético.</div>
+        <div class="shop-note">Perks apply from the next level. Earn coins by playing to unlock characters.</div>
       </div>
     `;
     this.activate('roster');
   }
 
   showShop(tab: ShopTab = 'personagens'): void {
+    if (tab === 'moedas' && !paymentsAvailable()) tab = 'personagens';
     this.tab = tab;
     const save = this.getSave();
     const tabs: { id: ShopTab; label: string }[] = [
@@ -943,7 +951,7 @@ export class UI {
       { id: 'temas', label: 'Temas' },
       { id: 'rastros', label: 'Rastros' },
       { id: 'melhorias', label: 'Melhorias' },
-      { id: 'moedas', label: 'Moedas' },
+      ...(paymentsAvailable() ? [{ id: 'moedas' as ShopTab, label: 'Coins' }] : []),
     ];
     const tabHtml = tabs
       .map(
@@ -1024,10 +1032,6 @@ export class UI {
         action = 'equip';
         label = 'Equipar';
       }
-    } else if (item.price === 0) {
-      action = 'buy-pack';
-      target = 'pack-founder';
-      label = 'Founder Pack';
     }
     const perk =
       item.type === 'skin'
@@ -1453,14 +1457,12 @@ export class UI {
   openItemModal(id: string): void {
     const item = findItem(id);
     if (!item) return;
-    if (item.type === 'skin' && item.price === 0 && !this.getSave().owned.includes(id)) {
-      this.showShop('moedas');
-      this.toast('Exclusivo do Founder Pack', true);
-      return;
-    }
     const save = this.getSave();
     const missing = Math.max(0, item.price - save.coins);
-    const affordable = missing === 0;
+    const source = purchaseSource(item.price, save.coins, paidWallet(), paymentsAvailable(), item.id !== 'skin-daimyo');
+    const balance = source === 'paid' ? paidWallet().balance : save.coins;
+    this.itemQuote = source ? { item: item.id, source, price: item.price, balance } : null;
+    const remaining = balance - item.price;
     this.modal.innerHTML = `<div class="modal-panel">
       <div class="modal-head">
         <span class="modal-kicker">Desbloquear item</span>
@@ -1471,9 +1473,9 @@ export class UI {
       <p class="m-desc">${item.type === 'skin' ? `<b>${item.perkName}</b> · ${item.perkDesc}<br>` : ''}${item.desc}</p>
       <div class="checkout-line"><span class="k">Preço</span><span class="v">${coin}${fmtCoins(item.price)}</span></div>
       ${
-        affordable
-          ? `<div class="coin-big" style="justify-content:flex-start"><span class="k" style="font-family:var(--mono);font-size:9px;letter-spacing:.14em;opacity:.55">Saldo após</span><span class="n" style="font-size:22px">${fmtCoins(save.coins - item.price)}</span></div><button class="btn wide" data-action="confirm-item" data-id="${item.id}">Confirmar compra</button>`
-          : `<div class="demo-note">Saldo insuficiente · faltam ${fmtCoins(missing)} moedas</div><button class="btn gold wide" data-action="go-packs">Ver pacotes de moedas</button>`
+        source
+          ? `<div class="coin-big" style="justify-content:flex-start"><span class="k" style="font-family:var(--mono);font-size:9px;letter-spacing:.14em;opacity:.55">${source === 'paid' ? 'Paid' : 'Earned'} coins after</span><span class="n" style="font-size:22px">${fmtCoins(remaining)}</span></div><button class="btn wide" data-action="confirm-item" data-source="${source}" data-id="${item.id}">Confirm with ${source} coins</button>`
+          : `<div class="demo-note">Not enough coins · ${fmtCoins(missing)} more needed. Complete levels to earn coins.</div>${paymentsAvailable() ? '<button class="btn gold wide" data-action="go-packs">View coin packs</button>' : ''}`
       }
       <button class="btn ghost sm wide" style="margin-top:8px" data-action="close-modal">Cancelar</button>
     </div>`;
@@ -1481,6 +1483,7 @@ export class UI {
   }
 
   async openCheckout(packId: string): Promise<void> {
+    if (!paymentsAvailable()) return;
     const pack = findPack(packId);
     if (!pack) return;
     let configuration: { enabled?: boolean; live?: boolean } = {};
@@ -1522,6 +1525,7 @@ export class UI {
   }
 
   private async confirmCheckout(): Promise<void> {
+    if (!paymentsAvailable()) return;
     if (!this.currentPackId) return;
     if (!this.modal.querySelector<HTMLInputElement>('#payment-key-saved')?.checked) {
       this.toast('Save your recovery key before continuing.', true);
@@ -1579,6 +1583,7 @@ export class UI {
   }
 
   closeModal(): void {
+    this.itemQuote = null;
     this.pendingRestoreKey = null;
     this.modal.classList.remove('active');
     this.modal.innerHTML = '';

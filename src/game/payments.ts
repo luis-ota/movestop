@@ -1,5 +1,19 @@
 export interface PaidWallet { balance: number; items: string[]; review: boolean }
 export interface PaymentReceipt { id: string; pack: string; status: string; revoked: boolean }
+export const STRIPE_ENABLED = import.meta.env.VITE_STRIPE_ENABLED === '1';
+let available = false;
+export function paymentsAvailable(): boolean { return STRIPE_ENABLED && available; }
+async function checkAvailability(): Promise<boolean> {
+  if (!STRIPE_ENABLED) return false;
+  try {
+    const response = await fetch('/api/payments/config', { signal: AbortSignal.timeout(5000) });
+    available = response.ok && (await response.json()).enabled === true;
+  } catch { available = false; }
+  return available;
+}
+async function requirePayments(): Promise<void> {
+  if (!await checkAvailability()) throw new Error('Payments are unavailable.');
+}
 const KEY = 'movestop.payment-recovery.v1';
 let wallet: PaidWallet = { balance: 0, items: [], review: false };
 let onChange: () => void = () => {};
@@ -31,6 +45,7 @@ export function savedRecoveryKey(): string | null {
 }
 
 export function recoveryKey(): string {
+  if (!paymentsAvailable()) throw new Error('Payments are unavailable.');
   const saved = localStorage.getItem(KEY);
   if (saved && /^[a-f0-9]{64}$/.test(saved)) return saved;
   const key = Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, '0')).join('');
@@ -49,6 +64,7 @@ async function request(path: string, body: object, secret = recoveryKey()) {
 }
 
 export async function syncPayments(): Promise<PaymentReceipt[]> {
+  if (!STRIPE_ENABLED || !await checkAvailability()) return [];
   if (!localStorage.getItem(KEY)) return [];
   const ticket = walletGate.issue();
   const result = await request('receipts', {});
@@ -70,9 +86,11 @@ export function replacementRequired(existing: string | null, incoming: string): 
 }
 
 export async function restorePayments(key: string, options: { replaceExisting?: boolean } = {}): Promise<void> {
+  if (!STRIPE_ENABLED) throw new Error('Payments are unavailable.');
   if (!/^[a-f0-9]{64}$/.test(key)) throw new Error('Recovery keys contain exactly 64 lowercase hexadecimal characters.');
   // Check before the network call: the user must back up and confirm the replacement first.
   if (replacementRequired(localStorage.getItem(KEY), key) && !options.replaceExisting) throw new RecoveryKeyReplacementError();
+  await requirePayments();
   const ticket = walletGate.issue();
   const result = await request('receipts', {}, key);
   if (!result.receipts?.length) throw new Error('No purchases found for this key.');
@@ -84,8 +102,9 @@ export async function restorePayments(key: string, options: { replaceExisting?: 
 }
 
 export function observePayments(callback: () => void): void {
+  if (!STRIPE_ENABLED) return;
   onChange = callback;
-  void syncPayments().catch(() => {});
+  void syncPayments().then(() => onChange()).catch(() => {});
   window.addEventListener('focus', () => { void syncPayments().catch(() => {}); });
   // Bounded refresh while visible; never create payment grants from browser state.
   let remaining = new URLSearchParams(location.search).get('payment') === 'return' ? 12 : 0;
@@ -99,6 +118,7 @@ export function observePayments(callback: () => void): void {
 }
 
 export async function purchasePack(pack: { id: string }): Promise<{ ok: boolean; pendingVerification: boolean }> {
+  await requirePayments();
   // Persist before leaving the page so network retries reuse the same order. The
   // pending ID is scoped to the recovery key that owns it: after a restore to a
   // different key, reusing the old ID would be rejected as another buyer's order.
@@ -116,7 +136,9 @@ export async function purchasePack(pack: { id: string }): Promise<{ ok: boolean;
   return { ok: true, pendingVerification: true };
 }
 
-export async function buyPaidItem(item: string): Promise<void> {
+export async function buyPaidItem(item: string, stillValid: () => boolean = () => true): Promise<void> {
+  await requirePayments();
+  if (!stillValid()) throw new Error('Purchase quote changed. Review and confirm again.');
   const ticket = walletGate.issue();
   const result = await request('spend', { item, requestId: crypto.randomUUID() });
   if (walletGate.accept(ticket)) {
