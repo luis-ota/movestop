@@ -13,6 +13,7 @@ import { ControllerInput, ControllerPoller } from './game/controller-input';
 import { CampaignInput } from './game/campaign-input';
 import { setTouchAim } from './game/touch-aim';
 import { OnlineUI } from './ui/online';
+import { createDuelForfeit } from './ui/duel-forfeit';
 import type { DuelSnapshot } from './shared/duel';
 import { installKeyboardMapping } from './game/keyboard-mapping';
 import { guardGlobalKeyDown } from './game/keyboard-context';
@@ -478,28 +479,8 @@ function startDuelMatch(side: 0 | 1): void {
   const hud = onlineRoot.querySelector('.online-hud');
   hud?.querySelector('.online-forfeit')?.remove();
   if (hud) {
-    const leave = document.createElement('button');
-    leave.type = 'button';
-    leave.className = 'online-forfeit';
-    leave.textContent = 'Sair';
-    let armed = false;
-    let timer = 0;
-    leave.addEventListener('click', () => {
-      if (!armed) {
-        armed = true;
-        leave.textContent = 'Confirmar saída';
-        leave.classList.add('is-armed');
-        timer = window.setTimeout(() => {
-          armed = false;
-          leave.textContent = 'Sair';
-          leave.classList.remove('is-armed');
-        }, 2600);
-        return;
-      }
-      window.clearTimeout(timer);
-      closeOnline();
-    });
-    hud.appendChild(leave);
+    const leave = createDuelForfeit(closeOnline);
+    (hud.querySelector('.online-foe-group') ?? hud).appendChild(leave);
   }
 }
 

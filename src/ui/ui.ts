@@ -1124,9 +1124,15 @@ export class UI {
             <div class="focus-track"><i class="js-focus"></i></div>
           </div>
         </div>
-        <div class="hud-objective">
-          <span class="obj-label js-act">Ato I</span>
-          <span class="obj-main"><span class="js-objective">Onda 1/3</span> · <b class="js-enemies">4</b> restantes</span>
+        <div class="hud-center">
+          <div class="hud-objective">
+            <span class="obj-label js-act">Ato I</span>
+            <span class="obj-main"><span class="js-objective">Onda 1/3</span> · <b class="js-enemies">4</b> restantes</span>
+          </div>
+          <div class="boss-bar js-boss" hidden>
+            <div class="boss-head"><span class="boss-name js-bossname">O RELOJOEIRO</span><span class="boss-hp js-bosshp">14 / 14</span></div>
+            <div class="boss-track"><i class="js-bossfill"></i></div>
+          </div>
         </div>
         <div class="hud-right">
           <div class="hud-stat"><span class="k">Tempo</span><span class="v js-time">00:00</span></div>
@@ -1134,10 +1140,6 @@ export class UI {
           ${iconButton('pause', ICONS.pause, 'Pausar')}
           ${iconButton('mute', ICONS.sound, 'Som')}
         </div>
-      </div>
-      <div class="boss-bar js-boss" hidden>
-        <div class="boss-head"><span class="boss-name js-bossname">O RELOJOEIRO</span><span class="boss-hp js-bosshp">14 / 14</span></div>
-        <div class="boss-track"><i class="js-bossfill"></i></div>
       </div>
       <div class="hud-bottom">
         <div class="time-meter js-timemeter">
