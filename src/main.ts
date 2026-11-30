@@ -17,6 +17,8 @@ import { createDuelForfeit } from './ui/duel-forfeit';
 import type { DuelSnapshot } from './shared/duel';
 import { installKeyboardMapping } from './game/keyboard-mapping';
 import { guardGlobalKeyDown } from './game/keyboard-context';
+import { loadControls, padKey } from './game/control-preferences';
+import { installMouseInput } from './game/mouse-input';
 
 try {
   await document.fonts.load('700 120px "Noto Serif JP"');
@@ -29,6 +31,7 @@ const uiRoot = document.getElementById('ui') as HTMLElement;
 const onlineRoot = document.getElementById('online-ui') as HTMLElement;
 
 const save = loadSave();
+const controls = loadControls();
 let reviveCount = 0;
 let currentLevelId = 1;
 let lastDeath: DeathView | null = null;
@@ -145,6 +148,13 @@ game = new Game(
 );
 
 const campaignInputs = new CampaignInput(game);
+let mouseFireTarget: 'campaign' | 'duel' | null = null;
+const mouseInput = installMouseInput(window, canvas, () => duelActive ? Boolean(duelInput) : game.getState() === 'playing' && ui.getActiveScreen() === 'hud', () => controls.mouse, {
+  aim: (x, y) => { if (duelActive && duelInput) { const aim = game.screenAim(x, y); duelInput.setAim(aim.x, aim.z, 'mouse', true); } else campaignInputs.pointerActivity(x, y); },
+  fire: on => { if (on) mouseFireTarget = duelActive && duelInput ? 'duel' : 'campaign'; if (mouseFireTarget === 'duel') duelInput?.setFiring(on, 'mouse'); else if (mouseFireTarget === 'campaign') campaignInputs.setFire('mouse', on); if (!on) mouseFireTarget = null; },
+  action: action => { if (duelActive && duelInput) duelInput.action(action); else if (action === 'slash') game.inputSlash(); else if (action === 'parry') game.inputParry(); else if (action === 'dash') game.inputDash(); else game.inputSpecial(); },
+  feedback: action => { if (!duelActive) ui.showMouseFeedback(action); },
+});
 function campaignPointer(e: PointerEvent): void {
   if (e.pointerType === 'touch' || duelActive || game.getState() !== 'playing') return;
   if (e.type === 'pointerdown' && e.target !== canvas) return;
@@ -172,6 +182,7 @@ const actions: UIActions = {
   pause: () => {
     if (game.getState() !== 'playing' && game.getState() !== 'briefing') return;
     releaseKeyboard();
+    mouseInput.release();
     game.pause();
     ui.showPause();
   },
@@ -263,7 +274,7 @@ const actions: UIActions = {
   fullscreen: () => toggleFullscreen(),
 };
 
-ui = new UI(uiRoot, () => ({ ...save, coins: save.coins + paidWallet().balance, owned: [...new Set([...save.owned, ...paidWallet().items])] }), actions);
+ui = new UI(uiRoot, () => ({ ...save, coins: save.coins + paidWallet().balance, owned: [...new Set([...save.owned, ...paidWallet().items])] }), actions, controls, () => save);
 observePayments(() => {
   const owned = new Set([...save.owned, ...paidWallet().items]);
   if (!owned.has(save.skin)) save.skin = 'skin-ronin';
@@ -279,7 +290,7 @@ onlineUI = new OnlineUI(onlineRoot, {
   leave: () => cancelQueue(),
   retry: () => queueOnline(lastRoomCode),
   back: () => closeOnline(),
-}, () => save.accessibility.keys);
+}, () => save.accessibility.keys, () => controls.mouse);
 onlineUI.hide();
 ui.setLevel(currentLevelId);
 ui.setMuted(save.muted);
@@ -306,7 +317,7 @@ const controller = new ControllerInput({
     if (controllerTarget === 'duel') duelInput?.clearSource('controller');
     else if (controllerTarget === 'campaign') campaignInputs.clear('controller');
   },
-});
+}, pad => controls.profiles[padKey(pad.id ?? '', pad.mapping)]);
 function suspendController(): void {
   controller.suspend();
   controllerTarget = null;
@@ -321,6 +332,7 @@ window.addEventListener('focus', () => { controllerFocused = true; });
 window.addEventListener('gamepaddisconnected', suspendController);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
+    mouseInput.release();
     suspendController();
     campaignInputs.clear('touch');
     campaignInputs.clear('mouse');
@@ -459,6 +471,7 @@ function startDuelMatch(side: 0 | 1): void {
   ui.resetTouch();
   ui.clearTouchHud();
   releaseKeyboard();
+  mouseInput.release();
   duelActive = true;
   duelResultShown = false;
   duelLocalId = duelClient.localId ?? duelLocalId;
@@ -489,6 +502,7 @@ function endDuelMatch(info: DuelEndInfo): void {
   ui.resetTouch();
   ui.clearTouchHud();
   releaseKeyboard();
+  mouseInput.release();
   duelActive = false;
   duelResultShown = true;
   duelInput?.detach();
@@ -507,6 +521,7 @@ function closeOnline(): void {
   ui.resetTouch();
   ui.clearTouchHud();
   releaseKeyboard();
+  mouseInput.release();
   duelGeneration += 1;
   duelInput?.detach();
   duelInput = null;
@@ -648,6 +663,7 @@ function doRevive(): void {
 
 function handleWin(result: GameResult): void {
   releaseKeyboard();
+  mouseInput.release();
   const level = LEVELS[result.level - 1];
   if (!level) return;
   const previousStars = save.stars[level.id] ?? 0;
@@ -686,6 +702,7 @@ function handleWin(result: GameResult): void {
 
 function handleDeath(result: GameResult): void {
   releaseKeyboard();
+  mouseInput.release();
   const level = LEVELS[result.level - 1];
   if (!level) return;
   const cost = REVIVE_COST + reviveCount * REVIVE_COST_STEP;
@@ -720,13 +737,18 @@ function toggleMute(): void {
 
 // Translate physical bindings into the existing campaign and duel input vocabulary.
 // The game remains responsible for all action validation and online authority.
-releaseKeyboard = installKeyboardMapping(window, () => duelActive ? 'duel' : ui.getActiveScreen() === 'hud' ? 'campaign' : '', () => save.accessibility.keys).release;
+let keyboardFireTarget: 'duel' | 'campaign' | null = null;
+releaseKeyboard = installKeyboardMapping(window, () => duelActive ? 'duel' : ui.getActiveScreen() === 'hud' ? 'campaign' : '', () => save.accessibility.keys, undefined, on => {
+  if (on) keyboardFireTarget = duelActive && duelInput ? 'duel' : 'campaign';
+  if (keyboardFireTarget === 'duel') duelInput?.setFiring(on, 'keyboard');
+  else if (keyboardFireTarget === 'campaign') campaignInputs.setFire('keyboard', on);
+  if (!on) keyboardFireTarget = null;
+}).release;
 
 window.addEventListener('keydown', guardGlobalKeyDown((e) => {
   if (ui.getActiveScreen() === 'settings') {
     if (e.code === 'Escape') {
-      ui.showMenu();
-      document.querySelector<HTMLElement>('[data-action="settings"]')?.focus();
+      ui.closeSettings();
     }
     return;
   }

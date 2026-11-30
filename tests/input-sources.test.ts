@@ -193,7 +193,7 @@ test('poller releases on Gamepad API errors and recovers on the next scheduled f
   expect(output.move).toEqual({ x: 0, z: 0 });
   fail = false;
   scheduled!();
-  expect(output.fire).toBe(true);
+  expect(output.fire).toBe(false); // A held trigger must be released after an API failure.
   expect(output.move).toEqual({ x: 1, z: 0 });
   expect(scheduled).toBeDefined();
 });

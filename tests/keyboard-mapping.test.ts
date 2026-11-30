@@ -45,6 +45,17 @@ class FakeWindow {
 const makeEvent = (type: string, init: KeyboardEventInit) => new FakeKey(type, init) as unknown as KeyboardEvent;
 
 describe('keyboard mapping dispatch', () => {
+  test('held keyboard fire is routed once and released after mapping changes', () => {
+    const win = new FakeWindow();
+    const keys = { ...DEFAULT_KEYS };
+    const states: boolean[] = [];
+    installKeyboardMapping(win as unknown as Window, () => 'campaign', () => keys, makeEvent, on => states.push(on));
+    win.dispatchEvent(new FakeKey('keydown', { code: 'Space' }));
+    win.dispatchEvent(new FakeKey('keydown', { code: 'Space', repeat: true }));
+    keys.shoot = 'KeyZ';
+    win.dispatchEvent(new FakeKey('keyup', { code: 'Space' }));
+    expect(states).toEqual([true, false]);
+  });
   test('remapped keyboard release on focus preserves controller and touch duel sources', () => {
     const win = new FakeWindow();
     const original = globalThis.window;

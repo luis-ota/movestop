@@ -1,6 +1,7 @@
 /** Standard Gamepad layout: left/right sticks, RT fire, X slash, LB parry,
  * A dash and Y Iai. Actions use rising edges; fire remains held. */
 export interface ControllerPad {
+  id?: string;
   index: number;
   connected: boolean;
   mapping: string;
@@ -10,6 +11,7 @@ export interface ControllerPad {
 
 export interface ControllerState {
   index: number | null;
+  identity?: string;
   move: { x: number; z: number };
   aim: { x: number; z: number };
   fire: boolean;
@@ -22,27 +24,32 @@ export interface ControllerState {
 
 export const CONTROLLER_DEADZONE = 0.2;
 
-function stick(x = 0, z = 0): { x: number; z: number } {
+function stick(x = 0, z = 0, deadzone = CONTROLLER_DEADZONE): { x: number; z: number } {
   if (!Number.isFinite(x) || !Number.isFinite(z)) return { x: 0, z: 0 };
   const length = Math.hypot(x, z);
-  if (length <= CONTROLLER_DEADZONE) return { x: 0, z: 0 };
-  const magnitude = Math.min(1, (length - CONTROLLER_DEADZONE) / (1 - CONTROLLER_DEADZONE));
+  if (length <= deadzone) return { x: 0, z: 0 };
+  const magnitude = Math.min(1, (length - deadzone) / (1 - deadzone));
   return { x: x / length * magnitude, z: z / length * magnitude };
 }
 
 /** Pure sampling: keep the previous sample to detect button edges and disconnects. */
-export function sampleController(pads: readonly (ControllerPad | null)[], previous?: ControllerState): ControllerState {
-  const available = pads.filter((pad): pad is ControllerPad => Boolean(pad?.connected && pad.mapping === 'standard'));
+import { defaultProfile, type PadProfile } from './control-preferences';
+export function sampleController(pads: readonly (ControllerPad | null)[], previous?: ControllerState, profileFor: (pad: ControllerPad) => PadProfile | undefined = () => undefined): ControllerState {
+  const available = pads.filter((pad): pad is ControllerPad => Boolean(pad?.connected && (pad.mapping === 'standard' || profileFor(pad))));
   const pad = available.find((item) => item.index === previous?.index) ?? available[0];
+  const profile = pad ? profileFor(pad) ?? defaultProfile() : defaultProfile();
+  const identity = pad ? `${pad.index}:${pad.mapping}:${pad.id ?? ''}` : undefined;
   const pressed = (index: number) => Boolean(pad?.buttons[index]?.pressed || (pad?.buttons[index]?.value ?? 0) > 0.5);
   // Internal held states are separate from the public edge-triggered actions.
-  const held = [pressed(2), pressed(4), pressed(0), pressed(3)];
-  const previousHeld = previous && previous.index === pad?.index ? previous.held : undefined;
+  const held = [pressed(profile.buttons.slash), pressed(profile.buttons.parry), pressed(profile.buttons.dash), pressed(profile.buttons.special)];
+  const previousHeld = previous && previous.identity === identity ? previous.held : undefined;
+  const axis = (i: number) => (pad?.axes[profile.axes[i]] ?? 0) * (profile.invert[i] ? -1 : 1);
   const state: ControllerState = {
     index: pad?.index ?? null,
-    move: stick(pad?.axes[0], pad?.axes[1]),
-    aim: stick(pad?.axes[2], pad?.axes[3]),
-    fire: pressed(7),
+    identity,
+    move: stick(axis(0), axis(1), profile.deadzone),
+    aim: stick(axis(2), axis(3), profile.deadzone),
+    fire: pressed(profile.buttons.shoot),
     slash: held[0] && !previousHeld?.[0],
     parry: held[1] && !previousHeld?.[1],
     dash: held[2] && !previousHeld?.[2],
@@ -65,21 +72,26 @@ export interface ControllerSink {
 export class ControllerInput {
   private previous?: ControllerState;
   private rearm = true;
-  constructor(private readonly sink: ControllerSink) {}
+  private fireBlocked = true;
+  constructor(private readonly sink: ControllerSink, private readonly profileFor: (pad: ControllerPad) => PadProfile | undefined = () => undefined) {}
 
   suspend(): void {
     this.sink.clear();
     this.previous = undefined;
     this.rearm = true;
+    this.fireBlocked = true;
   }
 
   update(pads: readonly (ControllerPad | null)[]): void {
-    const next = sampleController(pads, this.previous);
-    const previous = this.previous;
+    const next = sampleController(pads, this.previous, this.profileFor);
+    let previous = this.previous;
+    if (previous?.identity !== next.identity) { this.sink.clear(); this.rearm = true; this.fireBlocked = true; previous = undefined; }
+    if (this.fireBlocked && !next.fire) this.fireBlocked = false;
+    if (this.fireBlocked) next.fire = false;
     if (next.move.x !== (previous?.move.x ?? 0) || next.move.z !== (previous?.move.z ?? 0)) this.sink.move(next.move.x, next.move.z);
     if (next.aim.x !== (previous?.aim.x ?? 0) || next.aim.z !== (previous?.aim.z ?? 0)) this.sink.aim(next.aim.x, next.aim.z);
     if (next.fire !== (previous?.fire ?? false)) this.sink.fire(next.fire);
-    if (!this.rearm && previous?.index === next.index && next.index !== null) {
+    if (!this.rearm && previous?.identity === next.identity && next.index !== null) {
       for (const kind of ['slash', 'parry', 'dash', 'special'] as const) if (next[kind]) this.sink.action(kind);
     }
     this.previous = next;
