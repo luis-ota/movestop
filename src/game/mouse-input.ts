@@ -5,18 +5,26 @@ export function installMouseInput(target: Window, canvas: HTMLCanvasElement, act
   aim(x: number, y: number): void; fire(on: boolean): void; action(action: Exclude<CombatAction, 'shoot'>): void; feedback?(action: CombatAction): void;
 }): { release(): void } {
   const held = new Map<number, CombatAction>();
-  const release = () => { if ([...held.values()].includes('shoot')) sink.fire(false); held.clear(); };
+  const suppressed = new Set<number>();
+  let mouseDownEvidence = false;
+  let mouseUpEvidence = false;
+  const release = () => { if ([...held.values()].includes('shoot')) sink.fire(false); held.clear(); suppressed.clear(); mouseDownEvidence = false; mouseUpEvidence = false; };
   let lastTouch = -Infinity;
-  target.addEventListener('pointerdown', e => { if (e.pointerType === 'touch') lastTouch = Date.now(); }, true);
-  target.addEventListener('pointerup', e => { if (e.pointerType === 'touch') lastTouch = Date.now(); }, true);
-  const fromTouch = (e: MouseEvent) => {
+  target.addEventListener('pointerdown', e => { if (e.pointerType === 'touch') lastTouch = Date.now(); else if (e.pointerType === 'mouse') mouseDownEvidence = true; }, true);
+  target.addEventListener('pointerup', e => { if (e.pointerType === 'touch') lastTouch = Date.now(); else if (e.pointerType === 'mouse') mouseUpEvidence = true; }, true);
+  const touchCapability = (e: MouseEvent): boolean | undefined => {
     const capabilities = (e as MouseEvent & { sourceCapabilities?: { firesTouchEvents?: boolean } | null }).sourceCapabilities;
-    return capabilities ? capabilities.firesTouchEvents === true : Date.now() - lastTouch < 800;
+    return typeof capabilities?.firesTouchEvents === 'boolean' ? capabilities.firesTouchEvents : undefined;
   };
   canvas.addEventListener('contextmenu', e => { if (active()) e.preventDefault(); });
   // Unlike pointerdown/up, mouse events fire for every button in a chord.
   target.addEventListener('mousedown', e => {
-    if (fromTouch(e) || e.target !== canvas || !active() || held.has(e.button)) return;
+    const capability = touchCapability(e);
+    const touch = capability === true || (capability === undefined && !mouseDownEvidence && Date.now() - lastTouch < 800);
+    mouseDownEvidence = false;
+    if (touch) { suppressed.add(e.button); return; }
+    suppressed.delete(e.button);
+    if (e.target !== canvas || !active() || held.has(e.button)) return;
     const action = COMBAT_ACTIONS.find(a => bindings()[a] === e.button);
     if (!action) return;
     const firing = [...held.values()].includes('shoot');
@@ -25,7 +33,11 @@ export function installMouseInput(target: Window, canvas: HTMLCanvasElement, act
     if (action === 'shoot') { if (!firing) sink.fire(true); } else sink.action(action);
   });
   target.addEventListener('mouseup', e => {
-    if (fromTouch(e)) return;
+    const capability = touchCapability(e);
+    const touch = capability === true || (capability === undefined && suppressed.has(e.button) && !mouseUpEvidence);
+    mouseUpEvidence = false;
+    if (touch) { suppressed.delete(e.button); return; }
+    suppressed.delete(e.button);
     const action = held.get(e.button); held.delete(e.button);
     if (action === 'shoot' && ![...held.values()].includes('shoot')) sink.fire(false);
   });
