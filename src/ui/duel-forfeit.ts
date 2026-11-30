@@ -3,17 +3,17 @@ export function createDuelForfeit(onConfirm: () => void): HTMLButtonElement {
   const leave = document.createElement('button');
   leave.type = 'button';
   leave.className = 'online-forfeit';
-  leave.textContent = 'Sair';
+  leave.textContent = 'Leave';
   let armed = false;
   let timer = 0;
   leave.addEventListener('click', () => {
     if (!armed) {
       armed = true;
-      leave.textContent = 'Confirmar saída';
+      leave.textContent = 'Confirm leave';
       leave.classList.add('is-armed');
       timer = window.setTimeout(() => {
         armed = false;
-        leave.textContent = 'Sair';
+        leave.textContent = 'Leave';
         leave.classList.remove('is-armed');
       }, 2600);
       return;
