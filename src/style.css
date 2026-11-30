@@ -3844,10 +3844,10 @@ html.accessibility-reduced-motion .flash-special { display: none; }
   grid-template-columns: max-content minmax(0, 1fr) max-content;
   align-items: start;
 }
-.hud-center { display: grid; justify-items: center; min-width: 0; }
+.hud-center { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; min-width: 0; }
 .hud-center > * { grid-area: 1 / 1; max-width: 100%; }
 .hud-center .hud-objective { position: static; transform: none; min-width: 0; }
-.hud-center .boss-bar { position: static; transform: none; width: min(440px, 100%); }
+.hud-center .boss-bar { position: static; transform: none; min-width: 0; width: min(440px, 100%); }
 .boss-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .boss-hp { flex: none; }
 
@@ -3883,3 +3883,23 @@ html.accessibility-reduced-motion .flash-special { display: none; }
 }
 
 .online-hud .online-forfeit { min-height: 44px; }
+
+/* Gameplay announcements occupy a separate central lane, above the bottom
+   meters and between the thumb controls. Menus retain their normal toast area. */
+body.playing .toast-wrap {
+  top: 50%;
+  bottom: auto;
+  max-height: 45dvh;
+  width: min(420px, calc(100vw - 32px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+  overflow: hidden;
+  transform: translate(-50%, -50%);
+}
+body.playing .toast { max-width: 100%; overflow-wrap: anywhere; }
+@media (pointer: coarse) and (orientation: landscape) {
+  body.touch.playing .toast-wrap {
+    left: calc(140px + env(safe-area-inset-left));
+    right: calc(240px + env(safe-area-inset-right));
+    width: auto;
+    transform: translateY(-50%);
+  }
+}
