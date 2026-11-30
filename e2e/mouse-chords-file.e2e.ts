@@ -68,6 +68,19 @@ Object.assign(window, { fixture, sources, adapter });`);
   const fallback = await browser.newPage({ viewport: { width: 800, height: 600 } });
   await fallback.addInitScript(() => Object.defineProperty(MouseEvent.prototype, 'sourceCapabilities', { configurable: true, get: () => undefined }));
   await fallback.goto(`file://${dir}/index.html`); await fallback.waitForFunction(() => Boolean((window as any).fixture));
+  for (const [first, second, action] of [['left', 'right', 'slash'], ['right', 'left', 'slash'], ['left', 'middle', 'parry'], ['middle', 'left', 'parry']] as const) {
+    for (const releaseFirst of [true, false]) {
+      await fallback.evaluate(() => { (window as any).adapter.release(); (window as any).fixture.events.length = 0; });
+      await fallback.mouse.move(100, 100); await fallback.mouse.down({ button: first });
+      await fallback.evaluate(() => { const canvas = document.querySelector('canvas')!; for (const type of ['pointerdown', 'pointerup']) canvas.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: 'touch', pointerId: 42, cancelable: true })); });
+      await fallback.mouse.down({ button: second });
+      await fallback.mouse.up({ button: releaseFirst ? first : second }); await fallback.mouse.up({ button: releaseFirst ? second : first });
+      const events = await fallback.evaluate(() => (window as any).fixture.events);
+      const expected = first === 'left' ? ['fire:true', action, 'fire:false'] : [action, 'fire:true', 'fire:false'];
+      if (JSON.stringify(events) !== JSON.stringify(expected)) throw new Error(`Fallback chord ${first}/${second}: ${JSON.stringify(events)}`);
+    }
+  }
+  await fallback.evaluate(() => { (window as any).fixture.events.length = 0; });
   await fallback.mouse.move(100, 100); await fallback.mouse.down({ button: 'left' });
   await fallback.evaluate(() => { const canvas = document.querySelector('canvas')!; for (const type of ['pointerdown', 'pointerup']) canvas.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: 'touch', pointerId: 42 })); });
   await fallback.mouse.up({ button: 'left' });
@@ -89,6 +102,9 @@ Object.assign(window, { fixture, sources, adapter });`);
   await fallback.evaluate(() => document.querySelector('canvas')!.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 })));
   actual = await fallback.evaluate(() => (window as any).fixture.events);
   if (JSON.stringify(actual) !== JSON.stringify(['fire:true', 'fire:false'])) throw new Error(`Interleaved fallback release: ${JSON.stringify(actual)}`);
+  await fallback.evaluate(() => { const w = window as any; w.adapter.release(); w.fixture.events.length = 0; const c = document.querySelector('canvas')!; c.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, buttons: 1 })); c.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0, buttons: 0 })); });
+  actual = await fallback.evaluate(() => (window as any).fixture.events);
+  if (JSON.stringify(actual) !== JSON.stringify(['fire:true', 'fire:false'])) throw new Error(`Plain mouse without pointer evidence: ${JSON.stringify(actual)}`);
   await fallback.close();
   console.log('Real Chromium mouse: simultaneous fire/slash and fire/parry in both press/release orders, remap, outside release, blur, focused controls, mixed touch and touch compatibility passed.');
 } finally { await browser?.close(); await rm(dir, { recursive: true, force: true }); }

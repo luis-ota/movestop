@@ -12,4 +12,6 @@ Nonstandard devices are not enabled automatically: choose **Configure generic co
 
 Keyboard, mouse, touch, and controller fire are independent: releasing one source does not release another. Controller and mouse changes produce duel intents only; the server remains authoritative. The browser may clear local storage, and private browsing or denied storage can prevent settings from persisting.
 
+On the active game canvas, touch pointer presses cancel browser-generated compatibility mouse events. Outside the canvas, native touch behavior remains unchanged. If a browser omits input-device metadata and nevertheless emits compatibility mouse events, those events can be indistinguishable from physical mouse events; duplicate presses of an already held button are suppressed, but perfect identification is not possible. Physical mouse chords are not blocked after touch based on a timeout.
+
 The offline UI regression fixture can be run with `bun e2e/controls-file.e2e.ts` when a Playwright Chromium installation is available. It uses a simulated gamepad and does not start a web server.

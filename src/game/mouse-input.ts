@@ -6,12 +6,11 @@ export function installMouseInput(target: Window, canvas: HTMLCanvasElement, act
 }): { release(): void } {
   const held = new Map<number, CombatAction>();
   const suppressed = new Set<number>();
-  let mouseDownEvidence = false;
   let mouseUpEvidence = false;
-  const release = () => { if ([...held.values()].includes('shoot')) sink.fire(false); held.clear(); suppressed.clear(); mouseDownEvidence = false; mouseUpEvidence = false; };
-  let lastTouch = -Infinity;
-  target.addEventListener('pointerdown', e => { if (e.pointerType === 'touch') lastTouch = Date.now(); else if (e.pointerType === 'mouse') mouseDownEvidence = true; }, true);
-  target.addEventListener('pointerup', e => { if (e.pointerType === 'touch') lastTouch = Date.now(); else if (e.pointerType === 'mouse') mouseUpEvidence = true; }, true);
+  const release = () => { if ([...held.values()].includes('shoot')) sink.fire(false); held.clear(); suppressed.clear(); mouseUpEvidence = false; };
+  // Cancel compatibility mouse generation only for touch on the active game canvas.
+  target.addEventListener('pointerdown', e => { if (e.pointerType === 'touch' && e.target === canvas && active() && e.cancelable) e.preventDefault(); }, true);
+  target.addEventListener('pointerup', e => { if (e.pointerType === 'mouse') mouseUpEvidence = true; }, true);
   const touchCapability = (e: MouseEvent): boolean | undefined => {
     const capabilities = (e as MouseEvent & { sourceCapabilities?: { firesTouchEvents?: boolean } | null }).sourceCapabilities;
     return typeof capabilities?.firesTouchEvents === 'boolean' ? capabilities.firesTouchEvents : undefined;
@@ -19,12 +18,12 @@ export function installMouseInput(target: Window, canvas: HTMLCanvasElement, act
   canvas.addEventListener('contextmenu', e => { if (active()) e.preventDefault(); });
   // Unlike pointerdown/up, mouse events fire for every button in a chord.
   target.addEventListener('mousedown', e => {
-    const capability = touchCapability(e);
-    const touch = capability === true || (capability === undefined && !mouseDownEvidence && Date.now() - lastTouch < 800);
-    mouseDownEvidence = false;
-    if (touch) { suppressed.add(e.button); return; }
+    if (touchCapability(e) === true) return;
+    // A second down for an already held button can be a compatibility event.
+    // Do not let its matching up clear a physical hold without mouse pointer-up evidence.
+    if (held.has(e.button)) { suppressed.add(e.button); return; }
     suppressed.delete(e.button);
-    if (e.target !== canvas || !active() || held.has(e.button)) return;
+    if (e.target !== canvas || !active()) return;
     const action = COMBAT_ACTIONS.find(a => bindings()[a] === e.button);
     if (!action) return;
     const firing = [...held.values()].includes('shoot');
