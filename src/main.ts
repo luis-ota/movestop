@@ -499,7 +499,7 @@ function startDuelMatch(side: 0 | 1): void {
       window.clearTimeout(timer);
       closeOnline();
     });
-    hud.appendChild(leave);
+    (hud.querySelector('.online-foe-group') ?? hud).appendChild(leave);
   }
 }
 

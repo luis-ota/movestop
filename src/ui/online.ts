@@ -592,7 +592,7 @@ export class OnlineUI {
         </div>
       </div>
 
-      <div class="online-hud-panel online-hud-foe">
+      <div class="online-foe-group"><div class="online-hud-panel online-hud-foe">
         <div class="online-hud-heading">
           <span class="online-hud-label">Oponente</span>
           <span class="online-ping" data-ping-box><span class="online-ping-label">ping</span><b data-ping>—</b><span data-ping-note></span></span>
@@ -604,7 +604,7 @@ export class OnlineUI {
             <span class="online-vital-value"><span class="online-heart" data-foe-heart>${HEART}</span><b data-foe-hp>—</b></span>
           </div>
         </div>
-      </div>
+      </div></div>
 
       <div class="online-hud-banner" data-banner hidden>
         <span class="online-banner-kicker" data-banner-kicker></span>

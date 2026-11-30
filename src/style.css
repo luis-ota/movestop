@@ -3839,13 +3839,17 @@ html.accessibility-reduced-motion .flash-special { display: none; }
   padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
     max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
 }
-.hud-top { position: relative; }
-.hud-objective { position: absolute; left: 50%; transform: translateX(-50%); }
-.screen.active > .boss-bar { animation: none; }
-.boss-bar {
-  top: calc(max(12px, env(safe-area-inset-top)) + 58px);
-  width: min(440px, 40vw);
+.hud-top {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  align-items: start;
 }
+.hud-center { display: grid; justify-items: center; min-width: 0; }
+.hud-center > * { grid-area: 1 / 1; max-width: 100%; }
+.hud-center .hud-objective { position: static; transform: none; min-width: 0; }
+.hud-center .boss-bar { position: static; transform: none; width: min(440px, 100%); }
+.boss-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.boss-hp { flex: none; }
 
 @media (pointer: coarse) {
   body.touch .hud-top { padding: 0; }
@@ -3866,11 +3870,16 @@ html.accessibility-reduced-motion .flash-special { display: none; }
 }
 
 @media (pointer: coarse) and (orientation: portrait) {
-  body.touch .hud-top { flex-wrap: wrap; }
-  body.touch .hud-objective { position: static; transform: none; order: 3; margin-inline: auto; }
+  body.touch .hud-top { grid-template-columns: minmax(0, 1fr) max-content; }
+  body.touch .hud-center { grid-column: 1 / -1; grid-row: 2; }
+  body.touch .hud-right { grid-column: 2; grid-row: 1; }
   body.touch .hud-right { max-width: 190px; }
   body.touch .time-meter { bottom: calc(190px + env(safe-area-inset-bottom)); width: 160px; }
-  .boss-bar { top: calc(max(12px, env(safe-area-inset-top)) + 190px); width: min(260px, 65vw); }
+  body.touch .touch-stick {
+    width: clamp(64px, calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 252px), 124px);
+    height: auto;
+    aspect-ratio: 1;
+  }
 }
 
 .online-hud .online-forfeit { min-height: 44px; }
