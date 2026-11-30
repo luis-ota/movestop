@@ -7,7 +7,7 @@ import { LEVELS } from './game/levels';
 import { isDifficulty, type Difficulty } from './game/difficulty';
 import { audio } from './game/audio';
 import { purchasePack, paidWallet, observePayments, buyPaidItem, paymentsAvailable } from './game/payments';
-import { purchaseSource, type PurchaseSource } from './game/shop-economy';
+import { purchaseSource, type PurchaseQuote } from './game/shop-economy';
 import { DuelClient, type DuelEndInfo } from './multiplayer/duel-client';
 import { DuelInput } from './multiplayer/duel-input';
 import { ControllerInput, ControllerPoller } from './game/controller-input';
@@ -606,7 +606,7 @@ function equipItem(id: string, doPersist = true): boolean {
   return true;
 }
 
-async function buyItem(id: string, confirmedSource: PurchaseSource): Promise<boolean> {
+async function buyItem(id: string, quote: PurchaseQuote): Promise<boolean> {
   const item = findItem(id);
   if (!item) return false;
   if ([...save.owned, ...paidWallet().items].includes(id)) return equipItem(id);
@@ -614,19 +614,25 @@ async function buyItem(id: string, confirmedSource: PurchaseSource): Promise<boo
     ui.toast('This item is not available for purchase.', true);
     return false;
   }
-  const source = purchaseSource(item.price, save.coins, paidWallet(), paymentsAvailable(), item.id !== 'skin-daimyo');
-  if (!source || source !== confirmedSource) {
-    ui.toast('Balance changed or is insufficient. Review the purchase and try again.', true);
+  const quoteValid = () => {
+    const current = findItem(id);
+    if (!current || quote.item !== id || !Number.isSafeInteger(quote.price) || !Number.isSafeInteger(quote.balance)) return false;
+    const source = purchaseSource(current.price, save.coins, paidWallet(), paymentsAvailable(), current.id !== 'skin-daimyo');
+    return source === quote.source && current.price === quote.price &&
+      (source === 'paid' ? paidWallet().balance : save.coins) === quote.balance;
+  };
+  if (!quoteValid()) {
+    ui.toast('Purchase quote changed. Reopen the item and confirm again.', true);
     return false;
   }
-  if (source === 'paid') {
+  if (quote.source === 'paid') {
     try {
-      await buyPaidItem(id);
+      await buyPaidItem(id, quoteValid);
       if (item.type !== 'upgrade') equipItem(id);
       applyLoadout();
       return true;
     } catch {
-      ui.toast('Purchase could not be confirmed. Refresh purchases and retry.', true);
+      ui.toast('Purchase could not be confirmed. Refresh purchases, reopen the item and confirm again.', true);
       return false;
     }
   }

@@ -112,6 +112,19 @@ try {
   await page.evaluate(() => (window as any).__MOVESTOP__.ui.showRoster());
   await page.locator('[data-screen="roster"] [data-action="equip"][data-id="skin-oni"]').dispatchEvent('click');
   if (await page.evaluate(() => (window as any).__MOVESTOP__.save.skin) !== 'skin-oni') throw new Error('In-memory owned item could not be equipped');
+  for (const changed of [600, 450, 100]) {
+    await page.evaluate(() => { const m = (window as any).__MOVESTOP__; m.save.coins = 500; m.ui.showShop('personagens'); m.ui.openItemModal('skin-kitsune'); });
+    const confirm = page.locator('#modal [data-action="confirm-item"]');
+    if (!(await page.locator('#modal').innerText()).includes('80')) throw new Error('Wrong earned quote');
+    await page.evaluate((value) => { (window as any).__MOVESTOP__.save.coins = value; }, changed);
+    await confirm.dispatchEvent('click');
+    const state = await page.evaluate(() => ({ coins: (window as any).__MOVESTOP__.save.coins, owned: (window as any).__MOVESTOP__.save.owned.includes('skin-kitsune') }));
+    if (state.coins !== changed || state.owned) throw new Error(`Stale earned quote spent at ${changed}`);
+  }
+  await page.evaluate(() => { const m = (window as any).__MOVESTOP__; m.save.coins = 500; m.ui.openItemModal('skin-kitsune'); (window as any).fixtureFindItem('skin-kitsune').price = 421; });
+  await page.locator('#modal [data-action="confirm-item"]').dispatchEvent('click');
+  if (await page.evaluate(() => (window as any).__MOVESTOP__.save.coins) !== 500) throw new Error('Stale price spent coins');
+  await page.evaluate(() => { (window as any).fixtureFindItem('skin-kitsune').price = 420; (window as any).__MOVESTOP__.save.coins = 300; (window as any).__MOVESTOP__.ui.closeModal(); });
   // Drive Game's actual completion path, replacing combat with a defeated final
   // wave/boss fixture. emitWin is called twice to verify its existing guard.
   const complete = async (index: number, boss: boolean) => page.evaluate(({ index, boss }) => {
@@ -145,6 +158,10 @@ try {
   });
   await page.locator('#modal [data-action="confirm-item"]').dispatchEvent('click');
   await page.waitForFunction(() => (window as any).__MOVESTOP__.save.skin === 'skin-daimyo');
+  if (await page.evaluate(() => (window as any).__MOVESTOP__.save.coins) !== 220) throw new Error('Unchanged earned quote spent an unexpected amount');
+  await page.evaluate(() => { const m = (window as any).__MOVESTOP__; m.ui.openItemModal('skin-daimyo'); });
+  if (await page.locator('#modal [data-action="confirm-item"]').count()) await page.locator('#modal [data-action="confirm-item"]').dispatchEvent('click');
+  if (await page.evaluate(() => (window as any).__MOVESTOP__.save.coins) !== 220) throw new Error('Already owned item was purchased twice');
   const repeat = await complete(0, false);
   if (repeat.after - repeat.before !== 44) throw new Error('Replay reward or DAIMYO perk changed');
   await complete(1, false);

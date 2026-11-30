@@ -26,7 +26,7 @@ import { updateBindingHints } from './binding-hints';
 import { DIFFICULTIES, DIFFICULTY_ORDER, getDifficulty, isDifficulty, type Difficulty } from '../game/difficulty';
 import type { HudState, LevelInfo } from '../game/game';
 import { formatBRL, recoveryKey, restorePayments, syncPayments, paidWallet, savedRecoveryKey, RecoveryKeyReplacementError, paymentsAvailable } from '../game/payments';
-import { purchaseSource, type PurchaseSource } from '../game/shop-economy';
+import { purchaseSource, type PurchaseQuote } from '../game/shop-economy';
 import * as THREE from 'three';
 import { PlayerAvatar } from '../game/voxel';
 import { bindTouchLifecycle, duelTouchHud, emptyTouchHud, renderTouchHud, TouchFireSources, loadDragToFire, saveDragToFire } from './mobile-controls';
@@ -68,7 +68,7 @@ export interface UIActions {
   retry: () => void;
   revive: () => void;
   reviveShop: () => void;
-  buyItem: (id: string, source: PurchaseSource) => Promise<boolean>;
+  buyItem: (id: string, quote: PurchaseQuote) => Promise<boolean>;
   equipItem: (id: string) => boolean;
   confirmPack: (id: string) => Promise<{ ok: boolean; pending?: boolean; error?: string }>;
   toggleMute: () => void;
@@ -270,6 +270,7 @@ export class UI {
   private touchFireSources: TouchFireSources;
   private toasts!: HTMLElement;
   private currentPackId: string | null = null;
+  private itemQuote: PurchaseQuote | null = null;
   /** Valid restore key waiting for explicit replacement confirmation; never persisted. */
   private pendingRestoreKey: string | null = null;
   private afterModalRefresh = false;
@@ -450,11 +451,11 @@ export class UI {
         }
         break;
       case 'confirm-item': {
-        const source = el.dataset.source;
-        if (source !== 'earned' && source !== 'paid') break;
+        const quote = this.itemQuote;
+        if (!quote || quote.item !== id || !this.modal.contains(el) || !this.modal.classList.contains('active')) break;
         if ((el as HTMLButtonElement).disabled) break;
         (el as HTMLButtonElement).disabled = true;
-        if (await this.actions.buyItem(id, source)) {
+        if (await this.actions.buyItem(id, quote)) {
           this.closeModal();
           this.toast('Item unlocked', true);
           this.refreshCurrent();
@@ -1445,7 +1446,9 @@ export class UI {
     const save = this.getSave();
     const missing = Math.max(0, item.price - save.coins);
     const source = purchaseSource(item.price, save.coins, paidWallet(), paymentsAvailable(), item.id !== 'skin-daimyo');
-    const remaining = source === 'paid' ? paidWallet().balance - item.price : save.coins - item.price;
+    const balance = source === 'paid' ? paidWallet().balance : save.coins;
+    this.itemQuote = source ? { item: item.id, source, price: item.price, balance } : null;
+    const remaining = balance - item.price;
     this.modal.innerHTML = `<div class="modal-panel">
       <div class="modal-head">
         <span class="modal-kicker">Desbloquear item</span>
@@ -1566,6 +1569,7 @@ export class UI {
   }
 
   closeModal(): void {
+    this.itemQuote = null;
     this.pendingRestoreKey = null;
     this.modal.classList.remove('active');
     this.modal.innerHTML = '';

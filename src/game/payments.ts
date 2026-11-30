@@ -136,8 +136,9 @@ export async function purchasePack(pack: { id: string }): Promise<{ ok: boolean;
   return { ok: true, pendingVerification: true };
 }
 
-export async function buyPaidItem(item: string): Promise<void> {
+export async function buyPaidItem(item: string, stillValid: () => boolean = () => true): Promise<void> {
   await requirePayments();
+  if (!stillValid()) throw new Error('Purchase quote changed. Review and confirm again.');
   const ticket = walletGate.issue();
   const result = await request('spend', { item, requestId: crypto.randomUUID() });
   if (walletGate.accept(ticket)) {

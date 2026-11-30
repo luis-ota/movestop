@@ -1,6 +1,7 @@
 import type { PaidWallet } from './payments';
 
 export type PurchaseSource = 'earned' | 'paid';
+export interface PurchaseQuote { item: string; source: PurchaseSource; price: number; balance: number }
 
 /** A single balance must cover the whole price; earned coins take priority. */
 export function purchaseSource(price: number, earned: number, wallet: PaidWallet, available: boolean, paidEligible = true): PurchaseSource | null {

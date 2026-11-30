@@ -80,6 +80,14 @@ try {
   await page.evaluate(() => { const m = (window as any).__MOVESTOP__; m.ui.showShop('personagens'); m.ui.openItemModal('skin-kitsune'); });
   const button = page.locator('#modal [data-action="confirm-item"]');
   if (await button.getAttribute('data-source') !== 'paid' || !(await button.innerText()).includes('paid coins')) throw new Error('Paid balance is not explicit');
+  for (const balance of [700, 500, 350]) {
+    await page.evaluate(() => { const m = (window as any).__MOVESTOP__; m.ui.openItemModal('skin-kitsune'); });
+    await page.evaluate((value) => { (window as any).fixtureGetPaidWallet().balance = value; }, balance);
+    await button.dispatchEvent('click');
+    if (await page.evaluate(() => (window as any).remoteFixture.calls.some((path: string) => path.endsWith('/spend')))) throw new Error(`Stale paid quote spent at ${balance}`);
+    await page.evaluate(() => { (window as any).fixtureGetPaidWallet().balance = 600; });
+  }
+  await page.evaluate(() => (window as any).__MOVESTOP__.ui.openItemModal('skin-kitsune'));
   await page.evaluate(() => { (window as any).__MOVESTOP__.save.coins = 420; });
   await button.dispatchEvent('click');
   if (await page.evaluate(() => (window as any).remoteFixture.calls.some((path: string) => path.endsWith('/spend')))) throw new Error('Changed balance silently changed purchase source');
@@ -91,6 +99,9 @@ try {
   await page.waitForFunction(() => (window as any).__MOVESTOP__.save.skin === 'skin-kitsune');
   const final = await page.evaluate(() => ({ coins: (window as any).__MOVESTOP__.save.coins, remote: (window as any).remoteFixture }));
   if (final.coins !== 100 || final.remote.wallet.balance !== 180 || final.remote.calls.filter((path: string) => path.endsWith('/spend')).length !== 1) throw new Error('Paid purchase used the wrong balance');
+  await page.evaluate(() => { const m = (window as any).__MOVESTOP__; m.ui.openItemModal('skin-kitsune'); });
+  if (await button.count()) await button.dispatchEvent('click');
+  if (await page.evaluate(() => (window as any).remoteFixture.calls.filter((path: string) => path.endsWith('/spend')).length) !== 1) throw new Error('Already owned item was purchased twice');
   if (network.length || errors.length) throw new Error(JSON.stringify({ network, errors }));
   console.log('Enabled-client mocked wallet and purchase checks passed; no payment network requests.');
 } finally { await browser.close(); }
