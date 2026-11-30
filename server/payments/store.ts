@@ -147,7 +147,8 @@ export class PaymentStore {
   async spend(buyer: string, id: string, itemId: string): Promise<void> {
     await this.db.transaction(async (sql) => {
       const item = findItem(itemId);
-      if (!item || item.price <= 0) throw new Error('Item is not for sale');
+      // DAIMYO is available for earned coins, but remains outside paid-wallet sales.
+      if (!item || item.price <= 0 || itemId === 'skin-daimyo') throw new Error('Item is not for sale');
       await this.lockBuyer(sql, buyer);
       const previous = (await sql.query<{ buyer: string; item: string }>('SELECT buyer,item FROM payment_spends WHERE id=$1', [id])).rows[0];
       if (previous && (previous.buyer !== buyer || previous.item !== itemId)) throw new Error('Operation conflict');

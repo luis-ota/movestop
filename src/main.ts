@@ -6,7 +6,7 @@ import { findItem, findPack, findSkin, findTheme, findTrail, REVIVE_COST, REVIVE
 import { LEVELS } from './game/levels';
 import { isDifficulty, type Difficulty } from './game/difficulty';
 import { audio } from './game/audio';
-import { purchasePack, paidWallet, observePayments, buyPaidItem } from './game/payments';
+import { purchasePack, paidWallet, observePayments, buyPaidItem, paymentsAvailable } from './game/payments';
 import { DuelClient, type DuelEndInfo } from './multiplayer/duel-client';
 import { DuelInput } from './multiplayer/duel-input';
 import { ControllerInput, ControllerPoller } from './game/controller-input';
@@ -262,13 +262,14 @@ const actions: UIActions = {
   fullscreen: () => toggleFullscreen(),
 };
 
-ui = new UI(uiRoot, () => ({ ...save, coins: save.coins + paidWallet().balance, owned: [...new Set([...save.owned, ...paidWallet().items])] }), actions);
+ui = new UI(uiRoot, () => ({ ...save, coins: save.coins, owned: [...new Set([...save.owned, ...paidWallet().items])] }), actions);
 observePayments(() => {
+  if (!paymentsAvailable()) return;
   const owned = new Set([...save.owned, ...paidWallet().items]);
   if (!owned.has(save.skin)) save.skin = 'skin-ronin';
   if (!owned.has(save.theme)) save.theme = 'theme-washi';
   if (!owned.has(save.trail)) save.trail = 'trail-tinta';
-  ui.setCoins(save.coins + paidWallet().balance);
+  ui.setCoins(save.coins);
   applyLoadout();
 });
 onlineUI = new OnlineUI(onlineRoot, {
@@ -603,12 +604,11 @@ async function buyItem(id: string): Promise<boolean> {
   if (!item) return false;
   if ([...save.owned, ...paidWallet().items].includes(id)) return equipItem(id);
   if (item.price <= 0) {
-    ui.showShop('moedas');
-    ui.toast('Exclusive to the Founder Pack', true);
+    ui.toast('This item is not available for purchase.', true);
     return false;
   }
   if (save.coins < item.price) {
-    if (paidWallet().balance >= item.price && !paidWallet().review) {
+    if (paymentsAvailable() && paidWallet().balance >= item.price && !paidWallet().review) {
       try {
         await buyPaidItem(id);
         if (item.type !== 'upgrade') equipItem(id);
@@ -619,14 +619,13 @@ async function buyItem(id: string): Promise<boolean> {
         return false;
       }
     }
-    ui.showShop('moedas');
-    ui.toast('Use either earned or paid coins to cover the full item price; balances cannot be combined.', true);
+    ui.toast('Not enough earned coins. Complete levels to earn more.', true);
     return false;
   }
   save.coins -= item.price;
   save.owned.push(id);
   persist(save);
-  ui.setCoins(save.coins + paidWallet().balance);
+  ui.setCoins(save.coins);
   if (item.type === 'skin' || item.type === 'theme' || item.type === 'trail') {
     equipItem(id, false);
   } else {
@@ -658,7 +657,7 @@ function doRevive(): void {
   save.coins -= cost;
   save.purchases.push(`revive:${Date.now()}`);
   persist(save);
-  ui.setCoins(save.coins + paidWallet().balance);
+  ui.setCoins(save.coins);
   reviveCount++;
   lastDeath = null;
   ui.showHUD();
@@ -683,7 +682,7 @@ function handleWin(result: GameResult): void {
   save.plays += 1;
   save.kills += result.kills;
   persist(save);
-  ui.setCoins(save.coins + paidWallet().balance);
+  ui.setCoins(save.coins);
   reviveCount = 0;
   const nextIndex = result.level < LEVELS.length ? result.level : null;
   const newlyUnlocked = save.unlocked > unlockedBefore ? LEVELS[save.unlocked - 1] : null;

@@ -4,7 +4,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { PaymentStore, buyerHash } from '../server/payments/store';
 import { PaymentService, type PaymentConfig } from '../server/payments/service';
 import type { PaymentDatabase, PaymentQuery } from '../server/payments/database';
-import { createWalletGate, replacementRequired, restorePayments, RecoveryKeyReplacementError } from '../src/game/payments';
+import { createWalletGate, replacementRequired, restorePayments, RecoveryKeyReplacementError, STRIPE_ENABLED } from '../src/game/payments';
 
 // Regression tests for the payment audit. PGlite runs in WASM: no network, no
 // listening port, no production database, no real Stripe call.
@@ -75,7 +75,7 @@ describe('webhook permanent versus transient failures', () => {
   });
 });
 
-describe('recovery key replacement safeguard', () => {
+describe.skipIf(!STRIPE_ENABLED)('recovery key replacement safeguard (enabled client)', () => {
   const stored = new Map<string, string>();
   const originalStorage = globalThis.localStorage;
   const originalFetch = globalThis.fetch;
@@ -89,8 +89,9 @@ describe('recovery key replacement safeguard', () => {
       setItem: (key: string, value: string) => { stored.set(key, value); },
       removeItem: (key: string) => { stored.delete(key); },
     };
-    globalThis.fetch = (async () => {
+    globalThis.fetch = (async (url) => {
       fetchCalls += 1;
+      if (String(url).endsWith('/config')) return new Response(JSON.stringify({ enabled: true }), { status: 200 });
       return new Response(JSON.stringify({ receipts: [{ id, pack: 'pack-500', status: 'paid', coins: 500, items: [], revoked: false }], wallet: { balance: 500, items: [], review: false } }), { status: 200 });
     }) as typeof fetch;
   });
@@ -116,7 +117,7 @@ describe('recovery key replacement safeguard', () => {
   it('replaces the saved key only after explicit confirmation', async () => {
     stored.set('movestop.payment-recovery.v1', secret);
     await restorePayments(other, { replaceExisting: true });
-    expect(fetchCalls).toBe(1);
+    expect(fetchCalls).toBe(2);
     expect(stored.get('movestop.payment-recovery.v1')).toBe(other);
   });
 

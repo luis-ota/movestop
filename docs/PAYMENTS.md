@@ -5,6 +5,23 @@
 Payments are **off by default**. The old local demo grant is removed: a missing
 configuration never silently grants coins or pretends a purchase succeeded.
 
+The frontend additionally requires the build-time `VITE_STRIPE_ENABLED=1` flag
+and a positive response from `/api/payments/config`. Leave it absent or `0` in
+Coolify's build environment and rebuild the image to keep payment UI and client
+requests disabled. Runtime-only changes do not change an already-built bundle.
+The Dockerfile declares a build argument defaulting to `0`; when deploying a
+prebuilt image, the image-building pipeline must pass the argument instead of
+setting only a container runtime variable in Coolify.
+The server flags remain the security boundary; the frontend flag is not a security
+control. Never enable live payments without the existing release gates below.
+
+While disabled, the shop and HUD show and spend earned coins only. DAIMYO costs
+800 earned coins, just above the previous highest-priced character (720). Default
+items remain free and owned. Existing payment records and recovery keys are not
+deleted or converted. The old client did not cache verified paid entitlements, so
+offline availability of previously purchased items cannot be guaranteed while
+payment sync is disabled; resolve this explicitly before production rollout.
+
 The Bun HTTP process routes `/api/payments/*` to the payment service in the same
 process. It is not a separate process or service, so its failures are not isolated.
 
@@ -58,6 +75,7 @@ do not promise email-based restoration in launch material.
 
 | Variable | Value |
 | --- | --- |
+| `VITE_STRIPE_ENABLED` | Build-time `1` enables the client gate; absent/`0` keeps it off |
 | `PAYMENTS_ENABLED` | `1` to enable; absent/`0` disables all payment routes |
 | `STRIPE_RESTRICTED_KEY` | A restricted `rk_test_…` key initially; never a `VITE_*` variable |
 | `STRIPE_WEBHOOK_SECRET` | The signing secret of this environment's webhook endpoint |

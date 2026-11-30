@@ -12,6 +12,7 @@ COPY tsconfig.json tsconfig.server.json vite.config.ts index.html ./
 COPY public ./public
 COPY src ./src
 COPY server ./server
+ARG VITE_STRIPE_ENABLED=0
 RUN bun run build
 # Strict server typecheck before packaging the runtime.
 RUN bun run typecheck:server
