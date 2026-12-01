@@ -3374,11 +3374,12 @@ export class Game {
   /**
    * Every damage source ends here for the ronin. Outside the recovery after
    * his heavy cut he blocks it; inside, it costs exactly one hit and throws
-   * him back into a dash and an arrow volley.
+   * him back into a dash and an arrow volley. `unblockable` (a barrel blast)
+   * lands that one hit even outside the opening.
    */
-  private hitRonin(e: Enemy): void {
+  private hitRonin(e: Enemy, unblockable = false): void {
     const r = e.ronin!;
-    if (r.mode !== 'recover') {
+    if (r.mode !== 'recover' && !unblockable) {
       e.avatar.guard();
       this.fx.sparks(e.x, 1.0, e.z, 0xffe08a, 8, 4);
       this.fx.ring(e.x, e.z, 0xffe08a, 0.9, 0.2);
@@ -4075,7 +4076,11 @@ export class Game {
     const radius = 2.05;
     for (const e of this.enemies) {
       if (!e.alive) continue;
-      if (Math.hypot(e.x - b.x, e.z - b.z) <= radius && this.hasLOS(b.x, b.z, e.x, e.z, b.collider)) this.killEnemy(e);
+      if (Math.hypot(e.x - b.x, e.z - b.z) > radius || !this.hasLOS(b.x, b.z, e.x, e.z, b.collider)) continue;
+      // the midboss is not one-shot: an explosion cannot be parried, so it
+      // lands one hit even outside his opening (then the usual dash and arrows)
+      if (e.ronin) this.hitRonin(e, true);
+      else this.killEnemy(e);
     }
     if (this.player && this.player.invuln <= 0) {
       if (Math.hypot(this.player.x - b.x, this.player.z - b.z) <= radius * 0.92 && this.hasLOS(b.x, b.z, this.player.x, this.player.z, b.collider)) this.hitPlayer();

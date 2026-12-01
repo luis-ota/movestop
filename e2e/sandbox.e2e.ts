@@ -782,6 +782,30 @@ async function roninCutsUpClose(page: Page): Promise<void> {
   check('colado no Ronin, ele corta mesmo durante a pausa entre ataques', r?.attack === 'heavy' || r?.mode === 'recover', r);
 }
 
+/** A barrel blast costs the Ronin one hit, even outside his opening; it is never a one-shot. */
+async function barrelHurtsRonin(page: Page): Promise<void> {
+  await resetArena(page, true);
+  await spawnNear(page, 'ronin', 0, -6);
+  const result = await page.evaluate(() => {
+    const g = (window as any).__MOVESTOP__.game;
+    const e = g.enemies.find((n: any) => n.alive && n.type === 'ronin');
+    const b = g.barrels.find((n: any) => n.alive);
+    if (!b) return { barrel: false };
+    Object.assign(e.ronin, { mode: 'stalk', cooldown: 99, meleeCd: 99, rushCd: 99 });
+    // stand him right next to it, inside the blast
+    e.x = b.x + 1;
+    e.z = b.z;
+    const before = { hp: e.hp, phase: e.ronin.phase };
+    g.explodeBarrel(b);
+    return { barrel: true, alive: e.alive, before, after: { hp: e.hp, phase: e.ronin.phase, mode: e.ronin.mode } };
+  });
+  check(
+    'barril tira 1 acerto do Ronin (mesmo fora da janela), sem matar',
+    result.barrel === true && result.alive === true && result.after!.hp === result.before!.hp - 1 && result.after!.mode === 'dash',
+    result,
+  );
+}
+
 async function roninComboOnImpossible(page: Page): Promise<void> {
   const impossible = await roninAttackLog(page, 'impossible');
   check(
@@ -973,6 +997,7 @@ await runE2E({
     roninParriesBullets,
     roninShurikenFan,
     roninComboOnImpossible,
+    barrelHurtsRonin,
     roninDashIsARun,
     roninDashCanBeSidestepped,
     roninCutsUpClose,
