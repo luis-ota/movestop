@@ -3,6 +3,7 @@ import {
   DIFFICULTIES,
   DIFFICULTY_ORDER,
   bossHpFor,
+  carriedFocus,
   enemyHpFor,
   getDifficulty,
   isDifficulty,
@@ -111,5 +112,17 @@ describe('difficulty', () => {
     expect(bossHpFor(14, 'easy')).toBeLessThan(bossHpFor(14, 'normal'));
     expect(bossHpFor(14, 'normal')).toBeLessThan(bossHpFor(14, 'hard'));
     expect(bossHpFor(14, 'impossible')).toBeGreaterThan(bossHpFor(14, 'hard'));
+  });
+
+  it('o especial passa de fase com uma parte por dificuldade', () => {
+    expect(carriedFocus(80, 'easy')).toBe(80);
+    expect(carriedFocus(80, 'normal')).toBe(68);
+    expect(carriedFocus(80, 'hard')).toBe(56);
+    expect(carriedFocus(80, 'impossible')).toBe(40);
+    expect(carriedFocus(100, 'easy')).toBe(100);
+    // never outside 0..100, never NaN
+    expect(carriedFocus(250, 'easy')).toBe(100);
+    expect(carriedFocus(-5, 'hard')).toBe(0);
+    expect(carriedFocus(Number.NaN, 'normal')).toBe(0);
   });
 });

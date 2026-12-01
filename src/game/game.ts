@@ -61,6 +61,7 @@ import { airFor } from './atmosphere';
 import { findSkin } from './catalog';
 import {
   bossHpFor,
+  carriedFocus,
   enemyHpFor,
   getDifficulty,
   playerMaxHpFor,
@@ -533,6 +534,8 @@ export class Game {
   /** real seconds the world holds still after a deflection */
   private hitStop = 0;
   private focus = 0;
+  /** special charge carried from the last won level into the next one */
+  private focusCarry = 0;
   private slowmo = 0;
   private dashGhostTimer = 0;
   private shake = 0;
@@ -925,7 +928,8 @@ export class Game {
     this.fragments = 0;
     this.fragmentsTotal = 0;
     this.timeScale = 0.04;
-    this.focus = 0;
+    // the special carries over from the last won level (a share per difficulty); never in the sandbox
+    this.focus = this.sandbox ? 0 : this.focusCarry;
     this.slowmo = 0;
     this.dashGhostTimer = 0;
     this.shake = 0;
@@ -4207,6 +4211,7 @@ export class Game {
     // a hit and the last kill can land in the same frame; dying wins, never "dead and won"
     if (this.state !== 'playing') return;
     this.completionPending = true;
+    this.focusCarry = carriedFocus(this.focus, this.difficulty.id);
     this.state = 'won';
     this.stateTimer = 1.25;
     this.fx.confetti(this.player?.x ?? 0, this.player?.z ?? 0);

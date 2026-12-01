@@ -967,6 +967,36 @@ async function finalBossInSandbox(page: Page): Promise<void> {
   check('limpar arena remove o chefe', cleared === null, {});
 }
 
+/** The special's charge carries into the next level, a share per difficulty (70% on Hard). */
+async function focusCarriesOver(page: Page): Promise<void> {
+  const result = await page.evaluate(async () => {
+    const m = (window as any).__MOVESTOP__;
+    const g = m.game;
+    m.save.difficulty = 'hard';
+    m.applyLoadout();
+    const playing = () =>
+      new Promise<void>((resolve) => {
+        const tick = () => (g.state === 'briefing' || g.state === 'playing' ? resolve() : requestAnimationFrame(tick));
+        tick();
+      });
+    m.startLevel(0);
+    await playing();
+    g.beginPlay();
+    await new Promise((r) => requestAnimationFrame(r));
+    g.focus = 80;
+    g.completeLevel();
+    m.startLevel(1);
+    await playing();
+    const next = g.focus;
+    // a restart of that level starts from the same carried charge
+    g.focus = 5;
+    g.restartLevel();
+    await playing();
+    return { next, restart: g.focus };
+  });
+  check('o especial passa de fase: 80 no Difícil viram 56 na próxima', result.next === 56 && result.restart === 56, result);
+}
+
 // ---------------------------------------------------------------- runner
 
 async function sandboxLoaded(page: Page): Promise<void> {
@@ -1008,5 +1038,6 @@ await runE2E({
     roninCreepsOnlyInPhaseTwo,
     roninHeavyCut,
     finalBossInSandbox,
+    focusCarriesOver,
   ].map(scenario),
 });

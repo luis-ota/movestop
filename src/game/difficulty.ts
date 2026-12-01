@@ -28,6 +28,8 @@ export interface DifficultyDef {
   ammoBonus: number;
   ammoDropMult: number;
   bossHpMult: number;
+  /** share of the special's charge carried into the next level (1 = all of it) */
+  focusCarry: number;
 }
 
 export const DIFFICULTIES: Record<Difficulty, DifficultyDef> = {
@@ -51,6 +53,7 @@ export const DIFFICULTIES: Record<Difficulty, DifficultyDef> = {
     ammoBonus: 2,
     ammoDropMult: 1.4,
     bossHpMult: 0.85,
+    focusCarry: 1,
   },
   // between Easy and Hard on every value (tests check the progression)
   normal: {
@@ -73,6 +76,7 @@ export const DIFFICULTIES: Record<Difficulty, DifficultyDef> = {
     ammoBonus: 1,
     ammoDropMult: 1.15,
     bossHpMult: 1.0,
+    focusCarry: 0.85,
   },
   hard: {
     id: 'hard',
@@ -94,6 +98,7 @@ export const DIFFICULTIES: Record<Difficulty, DifficultyDef> = {
     ammoBonus: 0,
     ammoDropMult: 0.9,
     bossHpMult: 1.15,
+    focusCarry: 0.7,
   },
   impossible: {
     id: 'impossible',
@@ -115,6 +120,7 @@ export const DIFFICULTIES: Record<Difficulty, DifficultyDef> = {
     ammoBonus: -2,
     ammoDropMult: 0.25,
     bossHpMult: 1.6,
+    focusCarry: 0.5,
   },
 };
 
@@ -149,4 +155,10 @@ export function startingAmmoFor(base: number, difficulty: Difficulty): number {
 
 export function bossHpFor(base: number, difficulty: Difficulty): number {
   return Math.max(1, Math.ceil(base * getDifficulty(difficulty).bossHpMult));
+}
+
+/** Special charge a level starts with, from what the last won level ended with. */
+export function carriedFocus(focus: number, difficulty: Difficulty): number {
+  const clamped = Math.max(0, Math.min(100, Number.isFinite(focus) ? focus : 0));
+  return Math.round(clamped * getDifficulty(difficulty).focusCarry);
 }
