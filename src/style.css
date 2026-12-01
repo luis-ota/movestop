@@ -1559,51 +1559,68 @@ body.touch .brief-actions .brief-fullscreen {
 
 /* boss: the centre item of the top row (#9), so the flex layout keeps it
    clear of the ammo card and the time/fragment stats at every width */
+/* boss: a long, thin bar low and centred, the name above it (Dark Souls
+   style). No numbers on screen (they stay for screen readers); the pale
+   segment is the damage just taken and catches up after a beat. Flat
+   colours and transforms only: nothing here re-blurs the live game. */
 .boss-bar {
-  position: relative;
-  flex: 0 1 440px;
-  min-width: 0;
-  background: rgba(16, 18, 15, 0.9);
-  border: 1px solid rgba(243, 239, 228, 0.22);
-  border-top: 1px solid var(--gold);
-  border-radius: 2px;
-  box-shadow: 0 14px 40px rgba(16, 18, 15, 0.25);
-  padding: 8px 13px 10px;
+  position: absolute;
+  /* centred with auto margins: the HUD's entrance animation owns transform */
+  left: 0;
+  right: 0;
+  margin-inline: auto;
+  bottom: calc(max(12px, env(safe-area-inset-bottom)) + 78px);
+  width: min(640px, 46vw);
   z-index: 4;
-  /* no backdrop blur on anything drawn over the live game: the browser re-blurs
-     it every frame. At 90% opacity the blur was not visible anyway. */
+  pointer-events: none;
 }
 .boss-head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 6px;
+  margin: 0 1px 6px;
 }
 .boss-name {
   font-family: var(--serif);
-  font-size: 11px;
+  font-size: 16px;
   font-weight: 600;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: #f3efe4;
+  letter-spacing: 0.08em;
+  color: #efe6d2;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9), 0 0 14px rgba(0, 0, 0, 0.6);
 }
 .boss-hp {
-  font-family: var(--sans);
-  font-size: 8px;
-  letter-spacing: 0.08em;
-  color: rgba(243, 239, 228, 0.5);
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 .boss-track {
-  height: 2px;
-  background: rgba(243, 239, 228, 0.16);
+  position: relative;
+  height: 9px;
+  background: rgba(12, 9, 8, 0.78);
+  border: 1px solid rgba(206, 178, 122, 0.55);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.65), 0 6px 18px rgba(0, 0, 0, 0.45);
 }
 .boss-track i {
-  display: block;
-  height: 100%;
+  position: absolute;
+  inset: 1px auto 1px 1px;
+  max-width: calc(100% - 2px);
   width: 100%;
-  background: var(--vermilion);
-  transition: width 0.2s var(--ease);
+}
+.boss-lag {
+  background: rgba(236, 196, 124, 0.82);
+  transition: width 0.6s cubic-bezier(0.4, 0, 0.2, 1) 0.45s;
+}
+.boss-fill {
+  background: linear-gradient(180deg, #b3271d 0%, #8c1a13 55%, #64110c 100%);
+  transition: width 0.12s linear;
+}
+.boss-bar.heal .boss-lag,
+.boss-bar.heal .boss-fill {
+  transition: none;
 }
 
 /* ---------------- overlays / cards ---------------- */
@@ -3504,14 +3521,6 @@ body.touch .crosshair { display: none !important; }
 
 @media (pointer: coarse) and (orientation: landscape) {
   body.touch .hud-objective { display: none; }
-  /* compact boss bar in the top row; the world-time meter steps below it (#9) */
-  body.touch .boss-bar { padding: 4px 9px 5px; }
-  body.touch .boss-head { margin-bottom: 3px; }
-  body.touch .boss-name { font-size: 9px; }
-  body.touch .boss-hp { font-size: 7px; }
-  body.touch .hud-screen:has(.boss-bar:not([hidden])) .time-meter {
-    top: calc(62px + env(safe-area-inset-top));
-  }
   body.touch .hud-left { max-width: 58vw; }
   body.touch .time-meter { top: calc(50px + env(safe-area-inset-top)); }
   .briefing-card {
@@ -3878,7 +3887,18 @@ html.accessibility-reduced-motion .flash-special { display: none; }
 .hud-center { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; min-width: 0; }
 .hud-center > * { grid-area: 1 / 1; max-width: 100%; }
 .hud-center .hud-objective { position: static; transform: none; min-width: 0; }
-.hud-center .boss-bar { position: static; transform: none; min-width: 0; width: min(440px, 100%); }
+/* an objective hidden for a boss stays hidden, whatever the touch layout says */
+.hud-screen .hud-objective[hidden] { display: none !important; }
+/* on touch the bar sits between the thumbs, just above the world-time meter */
+@media (pointer: coarse) {
+  body.touch .boss-bar {
+    bottom: calc(max(12px, env(safe-area-inset-bottom)) + 56px);
+    width: min(400px, 40vw);
+  }
+  body.touch .boss-name { font-size: 12px; }
+  body.touch .boss-head { margin-bottom: 4px; }
+  body.touch .boss-track { height: 7px; }
+}
 .boss-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .boss-hp { flex: none; }
 

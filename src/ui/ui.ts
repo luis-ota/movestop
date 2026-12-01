@@ -281,6 +281,7 @@ export class UI {
   private hudRefs: Record<string, HTMLElement> = {};
   private hudBuilt = false;
   private lastHudKey = '';
+  private lastBossPct = 100;
   private lastDeathView: DeathView | null = null;
   private lastWinView: WinView | null = null;
 
@@ -1141,14 +1142,6 @@ export class UI {
             <span class="obj-label js-act">Ato I</span>
             <span class="obj-main"><span class="js-objective">Onda 1/3</span> · <b class="js-enemies">4</b> restantes</span>
           </div>
-          <div class="boss-bar js-boss" hidden>
-            <div class="boss-head"><span class="boss-name js-bossname">O RELOJOEIRO</span><span class="boss-hp js-bosshp">14 / 14</span></div>
-            <div class="boss-track"><i class="js-bossfill"></i></div>
-          </div>
-        </div>
-        <div class="boss-bar js-boss" hidden>
-          <div class="boss-head"><span class="boss-name js-bossname">O RELOJOEIRO</span><span class="boss-hp js-bosshp">14 / 14</span></div>
-          <div class="boss-track"><i class="js-bossfill"></i></div>
         </div>
         <div class="hud-right">
           <div class="hud-stat"><span class="k">Tempo</span><span class="v js-time">00:00</span></div>
@@ -1156,6 +1149,10 @@ export class UI {
           ${iconButton('pause', ICONS.pause, 'Pausar')}
           ${iconButton('mute', ICONS.sound, 'Som')}
         </div>
+      </div>
+      <div class="boss-bar js-boss" hidden>
+        <div class="boss-head"><span class="boss-name js-bossname">O RELOJOEIRO</span><span class="boss-hp js-bosshp">14 / 14</span></div>
+        <div class="boss-track"><i class="boss-lag js-bosslag"></i><i class="boss-fill js-bossfill"></i></div>
       </div>
       <div class="hud-bottom">
         <div class="time-meter js-timemeter">
@@ -1199,6 +1196,7 @@ export class UI {
       bossName: q('.js-bossname'),
       bossHp: q('.js-bosshp'),
       bossFill: q('.js-bossfill'),
+      bossLag: q('.js-bosslag'),
       objectiveBox: q('.hud-objective'),
       radar: q('.radar canvas') as HTMLCanvasElement,
       focus: q('.js-focus'),
@@ -1244,7 +1242,14 @@ export class UI {
       if (boss) {
         this.hudRefs.bossName.textContent = hud.bossName;
         this.hudRefs.bossHp.textContent = `${hud.bossHp} / ${hud.bossMax}`;
-        this.hudRefs.bossFill.style.width = `${Math.max(0, (hud.bossHp / hud.bossMax) * 100)}%`;
+        const pct = Math.max(0, (hud.bossHp / hud.bossMax) * 100);
+        // the pale segment is the damage just taken: it follows the bar after a
+        // beat; a refill (the Ronin's second phase) jumps straight up instead
+        const healed = pct > this.lastBossPct;
+        this.hudRefs.boss.classList.toggle('heal', healed);
+        this.hudRefs.bossFill.style.width = `${pct}%`;
+        this.hudRefs.bossLag.style.width = `${pct}%`;
+        this.lastBossPct = pct;
       }
       const curLevel = LEVELS[Math.min(LEVELS.length - 1, Math.max(0, hud.wave - 1))];
       if (this.currentLevelId) {
