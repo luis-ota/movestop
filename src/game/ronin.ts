@@ -53,6 +53,11 @@ export interface RoninTuning {
   meleeCooldown: Record<Difficulty, PerPhase>;
   /** at or inside this distance he uses the sword */
   meleeRange: number;
+  /**
+   * Hits the Iai (the special) costs him: more with his guard down (the
+   * opening after the heavy cut), fewer with it up. It is never a one-shot.
+   */
+  iaiHits: { open: number; guarded: number };
   /** shurikens only up to this distance */
   shurikenRange: number;
   /** player speed away from him (m/s) that counts as running away */
@@ -181,6 +186,25 @@ export function chooseRoninAttack(input: AttackChoiceInput, t: RoninTuning): Ron
   if (input.rushReady && dist >= t.rush.minRange && dist <= t.rush.maxRange) return input.comboReady ? 'combo' : 'rush';
   if (dist <= t.shurikenRange && awaySpeed >= t.fleeSpeed) return 'shuriken';
   return null;
+}
+
+/**
+ * Health after `hits` landed in one blow. The hit that opens phase 2 ends the
+ * blow: damage never spills from phase 1 into phase 2, so no single blow
+ * skips a phase.
+ */
+export function roninHealthAfterHits(
+  phase: RoninPhase,
+  hp: number,
+  hits: number,
+  t: RoninTuning,
+): { phase: RoninPhase; hp: number; dead: boolean } {
+  let state = { phase, hp, dead: false };
+  for (let i = 0; i < Math.max(1, Math.floor(hits)); i++) {
+    state = roninHealthAfterHit(state.phase, state.hp, t);
+    if (state.dead || state.phase !== phase) break;
+  }
+  return state;
 }
 
 /** Health after one landed hit: phase 1 rolls into a full phase 2; phase 2 at zero is death. */

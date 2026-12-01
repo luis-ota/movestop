@@ -5,6 +5,7 @@ import {
   byPhase,
   chooseRoninAttack,
   roninHealthAfterHit,
+  roninHealthAfterHits,
   rushLength,
   skyArrowTargets,
   type AttackChoiceInput,
@@ -194,5 +195,24 @@ describe('ronin: flechas do céu na fase 2', () => {
   it('as marcas não se sobrepõem: entre duas sempre cabe o jogador', () => {
     const PLAYER_DIAMETER = 0.6;
     expect(t.skyArrows.spacing - t.skyArrows.radius * 2).toBeGreaterThan(PLAYER_DIAMETER);
+  });
+});
+
+describe('ronin: especial (Iai)', () => {
+  it('tira 3 acertos com a guarda baixa e 2 com a guarda alta', () => {
+    expect(t.iaiHits.open).toBe(3);
+    expect(t.iaiHits.guarded).toBe(2);
+    expect(roninHealthAfterHits(2, 3, t.iaiHits.guarded, t)).toEqual({ phase: 2, hp: 1, dead: false });
+    expect(roninHealthAfterHits(2, 3, t.iaiHits.open, t)).toEqual({ phase: 2, hp: 0, dead: true });
+  });
+
+  it('nunca pula uma fase: o acerto que abre a fase 2 encerra o golpe', () => {
+    // phase 1 with 1 hit left: the Iai opens phase 2 full, it does not eat into it
+    expect(roninHealthAfterHits(1, 1, 3, t)).toEqual({ phase: 2, hp: t.hpPerPhase, dead: false });
+    expect(roninHealthAfterHits(1, 3, 2, t)).toEqual({ phase: 1, hp: 1, dead: false });
+  });
+
+  it('um golpe comum continua sendo 1 acerto', () => {
+    expect(roninHealthAfterHits(1, 3, 1, t)).toEqual(roninHealthAfterHit(1, 3, t));
   });
 });

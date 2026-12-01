@@ -35,7 +35,7 @@ import {
   byPhase,
   COMBO_FOLLOWUP,
   chooseRoninAttack,
-  roninHealthAfterHit,
+  roninHealthAfterHits,
   rushLength,
   skyArrowTargets,
   type RoninAttack,
@@ -1743,7 +1743,10 @@ export class Game {
     for (const e of this.enemies) {
       if (!e.alive) continue;
       if (!this.hasLOS(fromX, fromZ, e.x, e.z)) continue;
-      if (killNearLine(e.x, e.z) || Math.hypot(e.x - toX, e.z - toZ) < 2.2) this.killEnemy(e);
+      if (!killNearLine(e.x, e.z) && Math.hypot(e.x - toX, e.z - toZ) >= 2.2) continue;
+      // the midboss takes hits instead of dying: more with his guard down
+      if (e.ronin) this.hitRonin(e, true, e.ronin.mode === 'recover' ? e.ronin.tuning.iaiHits.open : e.ronin.tuning.iaiHits.guarded);
+      else this.killEnemy(e);
     }
     if (this.boss && this.boss.alive && (killNearLine(this.boss.x, this.boss.z) || Math.hypot(this.boss.x - toX, this.boss.z - toZ) < 2.7) && this.hasLOS(fromX, fromZ, this.boss.x, this.boss.z)) {
       this.damageBoss();
@@ -3379,9 +3382,10 @@ export class Game {
    * Every damage source ends here for the ronin. Outside the recovery after
    * his heavy cut he blocks it; inside, it costs exactly one hit and throws
    * him back into a dash and an arrow volley. `unblockable` (a barrel blast)
-   * lands that one hit even outside the opening.
+   * lands that one hit even outside the opening; `hits` lets one blow (the
+   * Iai) cost several, never spilling into the next phase.
    */
-  private hitRonin(e: Enemy, unblockable = false): void {
+  private hitRonin(e: Enemy, unblockable = false, hits = 1): void {
     const r = e.ronin!;
     if (r.mode !== 'recover' && !unblockable) {
       e.avatar.guard();
@@ -3390,7 +3394,7 @@ export class Game {
       audio.parry();
       return;
     }
-    const next = roninHealthAfterHit(r.phase, e.hp, r.tuning);
+    const next = roninHealthAfterHits(r.phase, e.hp, hits, r.tuning);
     e.avatar.flash();
     this.fx.sparks(e.x, 1.0, e.z, 0xffe3b0, 10, 5);
     audio.impact();

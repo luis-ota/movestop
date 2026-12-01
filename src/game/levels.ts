@@ -451,6 +451,7 @@ export const ENEMY_DEFS: Record<EnemyType, EnemyDef> = {
       // up close he cuts again quickly on every difficulty (#13)
       meleeCooldown: { easy: [0.6, 0.45], normal: [0.52, 0.38], hard: [0.45, 0.32], impossible: [0.3, 0.2] },
       meleeRange: 2.4,
+      iaiHits: { open: 3, guarded: 2 },
       shurikenRange: 9,
       fleeSpeed: 1.8,
       throwOffset: 1.3,

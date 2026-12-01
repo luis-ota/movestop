@@ -806,6 +806,31 @@ async function barrelHurtsRonin(page: Page): Promise<void> {
   );
 }
 
+/** The Iai costs the Ronin 3 hits with his guard down and 2 with it up; never a one-shot. */
+async function iaiHurtsRonin(page: Page): Promise<void> {
+  const hpAfterIai = async (mode: string) => {
+    await resetArena(page, true);
+    await spawnNear(page, 'ronin', 0, -2.5);
+    return page.evaluate((m) => {
+      const g = (window as any).__MOVESTOP__.game;
+      const p = g.player;
+      const e = g.enemies.find((n: any) => n.alive && n.type === 'ronin');
+      Object.assign(e.ronin, { phase: 2, mode: m, timer: 2, cooldown: 99, meleeCd: 99, rushCd: 99 });
+      e.hp = 3;
+      p.aimX = e.x;
+      p.aimZ = e.z;
+      p.specialCd = 0;
+      g.focus = 100;
+      g.trySpecial();
+      return { alive: e.alive, hp: e.hp };
+    }, mode);
+  };
+  const guarded = await hpAfterIai('stalk');
+  const open = await hpAfterIai('recover');
+  check('Iai com a guarda alta tira 2 acertos do Ronin', guarded.alive && guarded.hp === 1, guarded);
+  check('Iai com a guarda baixa tira 3 acertos (aqui, o último)', !open.alive, open);
+}
+
 async function roninComboOnImpossible(page: Page): Promise<void> {
   const impossible = await roninAttackLog(page, 'impossible');
   check(
@@ -1028,6 +1053,7 @@ await runE2E({
     roninShurikenFan,
     roninComboOnImpossible,
     barrelHurtsRonin,
+    iaiHurtsRonin,
     roninDashIsARun,
     roninDashCanBeSidestepped,
     roninCutsUpClose,
