@@ -354,6 +354,16 @@ export class UI {
       this.handle(action, target);
     });
 
+    this.screen('pause').addEventListener('keydown', (e) => {
+      // The global shortcut intentionally ignores focused controls. Escape is
+      // local to this pause screen; leave native activation and Tab alone.
+      if (this.active !== 'pause' || this.isModalOpen() || e.defaultPrevented || e.repeat ||
+          e.code !== 'Escape' || e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return;
+      e.preventDefault();
+      e.stopPropagation();
+      this.actions.resume();
+    });
+
     window.addEventListener('pointermove', (e) => {
       if (this.active !== 'hud') return;
       placeCrosshair(this.crosshair, e.clientX, e.clientY);
@@ -1213,7 +1223,7 @@ export class UI {
 
   showHUD(): void {
     if (!this.hudBuilt) this.buildHud();
-    const returningFromPause = this.screen('pause').contains(document.activeElement);
+    const returningFromPause = this.active === 'pause';
     this.activate('hud');
     if (returningFromPause) this.screen('hud').focus({ preventScroll: true });
     this.clearTouchHud();
@@ -1374,11 +1384,14 @@ export class UI {
   }
 
   showPause(): void {
-    const fromHudControl = this.screen('hud').contains(document.activeElement) && document.activeElement !== this.screen('hud');
+    const enteringFromHud = this.active === 'hud';
     const level = this.currentLevelId ? LEVELS.find((l) => l.id === this.currentLevelId) : null;
     const save = this.getSave();
     const difficulty = getDifficulty(save.difficulty);
     const el = this.screen('pause');
+    const focused = document.activeElement as HTMLElement | null;
+    const hadPauseFocus = el.contains(focused);
+    const focusedAction = hadPauseFocus ? focused?.dataset.action : undefined;
     el.innerHTML = `<div class="dark-card pause-card">
       <div class="kicker">${level ? `Fase ${String(level.id).padStart(2, '0')} · ${level.name.replace(/\n/g, ' ')}` : 'MOVESTOP'} · ${difficulty.label}</div>
       <h2>Pausa.</h2>
@@ -1387,12 +1400,16 @@ export class UI {
         <button class="btn lg wide" data-action="resume">Resume</button>
         <div class="row"><button class="btn ghost" data-action="restart">Recomeçar</button><button class="btn ghost" data-action="quit">Sair</button></div>
         <button class="btn ghost sm wide" data-action="mute">${save.muted ? 'Som desligado' : 'Som ligado'}</button>
-        <button class="btn ghost sm wide" data-action="economy" aria-pressed="${save.economy}" title="Desenha a 30 quadros por segundo: menos uso de CPU e bateria">${save.economy ? 'Economia de energia ligada · 30 fps' : 'Economia de energia desligada · 60 fps'}</button>
+        <button class="btn ghost sm wide" data-action="economy" aria-pressed="${save.economy}" title="Render at 30 frames per second to use less CPU and battery">Energy saving · ${save.economy ? '30' : '60'} fps</button>
         <button class="btn ghost sm wide" data-action="settings">Controls</button>
       </div>
     </div>`;
     this.activate('pause');
-    if (fromHudControl) el.querySelector<HTMLElement>('[data-action="resume"]')?.focus();
+    if (enteringFromHud || hadPauseFocus) {
+      const next = Array.from(el.querySelectorAll<HTMLButtonElement>('button[data-action]:not(:disabled)'))
+        .find((button) => button.dataset.action === focusedAction);
+      (next ?? el.querySelector<HTMLButtonElement>('[data-action="resume"]'))?.focus({ preventScroll: true });
+    }
   }
 
   closeSettings(): void {

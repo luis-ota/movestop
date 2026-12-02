@@ -134,6 +134,37 @@ try {
       await page.keyboard.press('Enter');
       await tab(page, '.hud-right [data-action="pause"]');
       assert.deepEqual(await actions(page), []);
+
+      await page.keyboard.press('Space');
+      assert.deepEqual(await actions(page), ['fire:false']);
+      for (const action of ['restart', 'quit', 'mute', 'economy']) await tab(page, `[data-screen="pause"] [data-action="${action}"]`);
+      const economy = page.locator('[data-screen="pause"] [data-action="economy"]');
+      const initialEconomy = await economy.getAttribute('aria-pressed');
+      await page.keyboard.press('Enter'); // Enter is also the saved Fire binding.
+      assert.notEqual(await economy.getAttribute('aria-pressed'), initialEconomy);
+      assert.ok(await economy.evaluate(el => el === document.activeElement && el.matches(':focus-visible')));
+      await page.keyboard.press('Space');
+      assert.equal(await economy.getAttribute('aria-pressed'), initialEconomy);
+      assert.ok(await economy.evaluate(el => el === document.activeElement && el.matches(':focus-visible')));
+      await page.keyboard.press('Escape');
+      assert.ok(await page.locator('.hud-screen').evaluate(el => el === document.activeElement));
+      assert.deepEqual(await actions(page), []);
+      await page.keyboard.press('Enter');
+      assert.deepEqual(await actions(page), ['keyFire:true', 'keyFire:false']);
+
+      await tab(page, '.hud-right [data-action="pause"]');
+      await page.keyboard.press('Space');
+      assert.deepEqual(await actions(page), ['fire:false']);
+      const pauseSettings = '[data-screen="pause"] [data-action="settings"]';
+      for (const action of ['restart', 'quit', 'mute', 'economy', 'settings']) await tab(page, `[data-screen="pause"] [data-action="${action}"]`);
+      await page.keyboard.press('Enter');
+      assert.ok(await page.getByRole('heading', { name: 'Controls' }).evaluate(el => el === document.activeElement));
+      await page.keyboard.press('Escape');
+      assert.ok(await page.locator(pauseSettings).evaluate(el => el === document.activeElement));
+      await page.keyboard.press('Escape');
+      assert.ok(await page.locator('.hud-screen').evaluate(el => el === document.activeElement));
+      assert.deepEqual(await actions(page), ['fire:false', 'fire:false']); // settings open/return clear touch state
+
       await show(page, 'duel');
       await actions(page);
       assert.match(await page.locator('.online-hud').ariaSnapshot(), /button "Leave"/);

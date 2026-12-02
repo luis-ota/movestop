@@ -62,16 +62,26 @@ export function reducedMotionEnabled(local: boolean, system: boolean): boolean {
 export function normalizeSettings(value: unknown): AccessibilitySettings {
   const input = value && typeof value === 'object' ? value as Record<string, unknown> : {};
   const raw = input.keys && typeof input.keys === 'object' ? input.keys as Record<string, unknown> : {};
-  const keys = { ...DEFAULT_KEYS };
-  // Reserve defaults for missing actions first, so malformed or duplicate input never removes an action.
-  const valid = ACTIONS.filter((action) => typeof raw[action] === 'string' && KEY_OPTIONS.includes(raw[action] as string));
-  if (valid.length === ACTIONS.length && new Set(valid.map((action) => raw[action])).size === ACTIONS.length) {
-    for (const action of ACTIONS) keys[action] = raw[action] as string;
-    return { reducedMotion: input.reducedMotion === true, keys };
+  const candidates = ACTIONS.map((action) => raw[action]);
+  const keys: Partial<KeyBindings> = {};
+  const used = new Set<string>();
+  const assign = (action: KeyAction, code: string) => {
+    keys[action] = code;
+    used.add(code);
+  };
+  // Preserve unambiguous saved bindings before considering any defaults, including swaps.
+  for (const action of ACTIONS) {
+    const code = raw[action];
+    if (typeof code === 'string' && KEY_OPTIONS.includes(code) && candidates.indexOf(code) === candidates.lastIndexOf(code)) {
+      assign(action, code);
+    }
   }
-  for (const action of valid) {
-    const code = raw[action] as string;
-    if (!ACTIONS.some((other) => other !== action && keys[other] === code)) keys[action] = code;
+  // Keep as many remaining defaults as possible before assigning any spare keys.
+  for (const action of ACTIONS) {
+    if (!keys[action] && !used.has(DEFAULT_KEYS[action])) assign(action, DEFAULT_KEYS[action]);
   }
-  return { reducedMotion: input.reducedMotion === true, keys };
+  for (const action of ACTIONS) {
+    if (!keys[action]) assign(action, KEY_OPTIONS.find((code) => !used.has(code))!);
+  }
+  return { reducedMotion: input.reducedMotion === true, keys: keys as KeyBindings };
 }
