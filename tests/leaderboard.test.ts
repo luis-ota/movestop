@@ -155,9 +155,9 @@ describe('Google token verification (local dummy keys)', () => {
 });
 
 describe('authoritative match completion (mock persistence)', () => {
-  it('skips private, guest, same-session and abandoned games; includes completed public rematches once', async () => {
+  it('only enqueues completed public matches between two different session digests', async () => {
     const { service, record, warn } = fixture();
-    function play(privateRoom: boolean, mode: 'finished' | 'guest' | 'same-session' | 'abandoned') {
+    function play(privateRoom: boolean, mode: 'finished' | 'guest' | 'same-session' | 'forfeit' | 'aborted') {
       const first = fakeSocket(), second = fakeSocket();
       const room = new DuelRoom({ code: 'REUSED', onEmpty() {}, onClosed() {}, onCompleted: rankedDuelHandler(service, privateRoom) });
       stopTimer(room);
@@ -169,7 +169,8 @@ describe('authoritative match completion (mock persistence)', () => {
       loser.skin = 'skin-oni';
       room.join(winner);
       room.join(loser);
-      if (mode === 'abandoned') room.leave(loser.id);
+      if (mode === 'forfeit') room.leave(loser.id);
+      else if (mode === 'aborted') room.close();
       else for (let round = 1; round <= DUEL_ROUNDS_TO_WIN; round++) {
         enterLive(room);
         place(winner, -1.5, -3, [1, 0]);
@@ -177,25 +178,23 @@ describe('authoritative match completion (mock persistence)', () => {
         act(room, winner, round, ACTIONS.slash);
         while (room.state === 'roundEnd') stepRoom(room, 1);
       }
-      expect(messagesOf(first, 'end')).toHaveLength(1);
+      expect(messagesOf(first, 'end')).toHaveLength(mode === 'aborted' ? 0 : 1);
       for (let tick = 0; tick < 130; tick++) stepRoom(room, 1);
       room.close();
     }
     play(true, 'finished');
     play(false, 'guest');
     play(false, 'same-session');
-    play(false, 'abandoned');
+    play(false, 'forfeit');
+    play(false, 'aborted');
     await Bun.sleep(0);
     expect(record).not.toHaveBeenCalled();
-    record.mockRejectedValueOnce(new Error('offline DB'));
-    play(false, 'finished');
     play(false, 'finished');
     expect(record).not.toHaveBeenCalled(); // result delivery never waits for persistence
-    await Bun.sleep(0);
-    expect(record).toHaveBeenCalledTimes(2);
-    expect(record.mock.calls[0][0].id).not.toBe(record.mock.calls[1][0].id);
+    expect(await service.flushResults(1_000)).toBe(0);
+    expect(record).toHaveBeenCalledTimes(1);
     expect(record.mock.calls[0][0].winner).toEqual({ session: 'first-digest', skin: 'skin-ronin' });
     expect(record.mock.calls[0][0].loser).toEqual({ session: 'second-digest', skin: 'skin-oni' });
-    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).not.toHaveBeenCalled();
   });
 });

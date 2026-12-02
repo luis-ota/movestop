@@ -4,6 +4,7 @@ import { LEADERBOARD_API, LEADERBOARD_PATH, NICKNAME_LIMIT } from '../../src/sha
 import { securedHeaders } from '../security';
 import { GOOGLE_CALLBACK, digest, isToken, newToken, type GoogleOIDC } from './google';
 import type { RankedMatch, RankingStore } from './store';
+import { ResultQueue } from './result-queue';
 
 const SESSION = '__Host-movestop-ranking';
 const FLOW = '__Host-movestop-ranking-flow';
@@ -57,17 +58,26 @@ export interface LeaderboardService {
   handle(req: Request, ip?: string): Promise<Response>;
   socketSession(req: Request): string | undefined;
   record(match: RankedMatch): void;
+  flushResults(timeoutMs: number): Promise<number>;
 }
 
 export function createLeaderboardService(origin: string, store: RankingStore, google: GoogleOIDC,
   warn: (message: string) => void = console.warn): LeaderboardService {
   let inFlight = 0;
-  let writes = 0;
   let pruneAt = 0;
   let logAt = 0;
   let loginWindow = 0;
   let starts = 0;
   const ipStarts = new Map<string, number>();
+  const resultLogAt = new Map<string, number>();
+  const results = new ResultQueue(match => store.record(match), event => {
+    const now = Date.now();
+    if ((resultLogAt.get(event) ?? 0) > now) return;
+    resultLogAt.set(event, now + 60_000);
+    const message = event === 'retry' ? 'Ranking write failed; retry scheduled.' :
+      event === 'capacity' ? 'Result queue is full; new ranking results may be lost.' : 'Pending ranking results have expired.';
+    warn(`[leaderboard] ${message}`);
+  });
 
   function reportFailure() {
     const now = Date.now();
@@ -183,14 +193,13 @@ export function createLeaderboardService(origin: string, store: RankingStore, go
       return token ? digest(token) : undefined;
     },
     record(match) {
-      if (writes >= 8 || match.winner.session === match.loser.session) return;
-      writes++;
-      // Begin on a separate promise turn; this never joins the room tick or its result delivery.
-      void Promise.resolve().then(() => store.record({
+      if (match.winner.session === match.loser.session) return;
+      results.enqueue({
         ...match,
         winner: { ...match.winner, skin: findSkin(match.winner.skin || DEFAULT_SKIN).id },
         loser: { ...match.loser, skin: findSkin(match.loser.skin || DEFAULT_SKIN).id },
-      })).catch(reportFailure).finally(() => { writes--; });
+      });
     },
+    flushResults: timeoutMs => results.flush(timeoutMs),
   };
 }

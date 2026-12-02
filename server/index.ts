@@ -906,7 +906,12 @@ const drain = new DrainController({
     for (const room of [...rooms.values()]) room.close();
     for (const ws of connections) ws.close(1012, 'server restarting');
     // Do not immediately terminate the socket frames just queued above.
-    stopAfterSocketClose({ stop: (force) => server.stop(force), exit: (code) => process.exit(code) });
+    stopAfterSocketClose({ stop: (force) => server.stop(force), exit: (code) => {
+      if (!leaderboard) process.exit(code);
+      void leaderboard.flushResults(3_000).then(pending => {
+        if (pending) warn(`[leaderboard] Shutdown with ${pending} unconfirmed ranking results.`);
+      }).finally(() => process.exit(code));
+    } });
   },
 });
 

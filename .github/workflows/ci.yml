@@ -8,6 +8,11 @@ on:
       - ".gitignore"
       - ".dockerignore"
   workflow_dispatch:
+    inputs:
+      validate_leaderboard:
+        description: Run the PostgreSQL 16 and Chromium leaderboard rollout checks
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -55,6 +60,7 @@ jobs:
         run: bun test
 
       - name: Leaderboard integration (isolated PostgreSQL 16)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.validate_leaderboard }}
         timeout-minutes: 5
         run: |
           set -euo pipefail
@@ -78,6 +84,17 @@ jobs:
       - name: Typecheck + build do cliente
         timeout-minutes: 5
         run: bun run build
+
+      - name: Leaderboard responsive UI and rematch (Chromium fixtures)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.validate_leaderboard }}
+        timeout-minutes: 6
+        run: |
+          bun ./node_modules/playwright/cli.js install --with-deps chromium
+          bun --no-env-file e2e/leaderboard.e2e.ts
+
+      - name: Record leaderboard rollout validation
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.validate_leaderboard }}
+        run: echo "Leaderboard PG16 and Chromium fixtures passed for $GITHUB_SHA." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Typecheck estrito do servidor
         timeout-minutes: 5

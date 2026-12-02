@@ -41,7 +41,9 @@ try {
     REVOKE CONNECT ON DATABASE movestop FROM PUBLIC;
     GRANT CONNECT ON DATABASE movestop TO movestop_leaderboard_app`);
   await owner.query('SET ROLE movestop_migrator');
-  await owner.query(await Bun.file(new URL('../../server/leaderboard/migrations/001_leaderboard.sql', import.meta.url)).text());
+  for (const version of ['001_leaderboard.sql', '002_result_retry_eligibility.sql']) {
+    await owner.query(await Bun.file(new URL(`../../server/leaderboard/migrations/${version}`, import.meta.url)).text());
+  }
   await owner.query('RESET ROLE');
   await assert.rejects(app.query('CREATE TABLE leaderboard.not_allowed (id uuid)'), { code: '42501' });
   await assert.rejects(app.query('DELETE FROM leaderboard.matches'), { code: '42501' });
@@ -88,19 +90,38 @@ try {
     { nickname: 'Beta', wins: 0, matches: 2, skin: 'skin-kitsune' },
   ]);
 
+  // A committed result survives losing the writer process/connection. A fresh
+  // runtime connection replaying the same payload cannot count it a second time.
+  const reopened = new Pool({ host, database, user: 'movestop_leaderboard_app', password: 'ci-runtime-fixture', max: 1 });
+  try {
+    const fresh = postgresRankingStore((sql, params) => reopened.query(sql, params));
+    assert.equal(await fresh.record(first), false);
+    assert.equal((await fresh.top())[0].matches, 2);
+  } finally {
+    await reopened.end();
+  }
+
   const beforeRemoving = await startTime();
+  const completedBeforeOptOut = match(alpha, beta, beforeRemoving);
+  await Bun.sleep(3);
   assert.equal(await store.saveProfile(beta, null), true);
   assert.deepEqual(await store.profile(beta), { nickname: null });
   assert.equal((await store.top()).length, 1);
+  assert.equal(await store.record(completedBeforeOptOut), true); // delayed write; valid throughout match
+  assert.equal((await store.top()).length, 1); // delayed write may not republish the opted-out player
   await Bun.sleep(3);
   assert.equal(await store.saveProfile(beta, 'Beta again'), true);
-  assert.equal(await store.record(match(alpha, beta, beforeRemoving)), false);
+  assert.equal(await store.record(match(alpha, beta, beforeRemoving)), false); // opt-out occurred mid-match
   assert.equal((await store.top())[1].nickname, 'Beta again');
   const beforeEditing = await startTime();
   assert.equal(await store.saveProfile(beta, 'Beta renamed'), true);
   assert.equal(await store.record(match(alpha, beta, beforeEditing)), true); // nickname edits preserve consent
 
+  const completedBeforeSignOut = match(alpha, beta, await startTime());
+  await Bun.sleep(3);
   await store.revokeSession(beta);
+  assert.equal(await store.profile(beta), null);
+  assert.equal(await store.record(completedBeforeSignOut), true);
   assert.equal(await store.record(match(alpha, beta, await startTime())), false);
   await owner.query("UPDATE leaderboard.sessions SET expires_at = clock_timestamp() - interval '1 second' WHERE token_hash = $1", [alpha]);
   assert.equal(await store.profile(alpha), null);
@@ -122,6 +143,9 @@ try {
   assert.deepEqual(Object.keys(board[0]).sort(), ['matches', 'nickname', 'skin', 'wins']);
   await store.prune();
   assert.equal((await owner.query('SELECT 1 FROM leaderboard.login_attempts WHERE state_hash=$1', [expiredState])).rowCount, 0);
+  assert.equal((await owner.query('SELECT 1 FROM leaderboard.sessions WHERE token_hash=$1', [alpha])).rowCount, 1);
+  await owner.query("UPDATE leaderboard.sessions SET expires_at = clock_timestamp() - interval '25 hours' WHERE token_hash = $1", [alpha]);
+  await store.prune();
   assert.equal((await owner.query('SELECT 1 FROM leaderboard.sessions WHERE token_hash=$1', [alpha])).rowCount, 0);
   console.log('Leaderboard PostgreSQL integration passed');
 } finally {

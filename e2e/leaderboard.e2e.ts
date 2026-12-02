@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 import { resolve, sep } from 'node:path';
 import { chromium } from 'playwright';
 import { securedHeaders } from '../server/security';
+import { DuelRoom } from '../server/duel-room';
+import { rankedDuelHandler } from '../server/leaderboard/duel-results';
+import type { RankedMatch } from '../server/leaderboard/store';
+import { ACTIONS, DUEL_ROUNDS_TO_WIN } from '../src/shared/duel';
 import { LEADERBOARD_API, LEADERBOARD_PATH, type RankedPlayer } from '../src/shared/leaderboard';
+import { act, enterLive, fakeSocket, makePlayer, place, stepRoom, stopTimer } from '../tests/support/duel-harness';
 
 // Serve an already-built dist via browser interception only. No game/HTTP
 // listener, Google request, real cookies, or persistent user data is needed.
@@ -24,6 +29,47 @@ let players = fullBoard;
 let nickname: string | null | undefined;
 const failures: string[] = [];
 page.on('pageerror', error => { failures.push(error.message); });
+
+const results: RankedMatch[] = [];
+const publicResult = rankedDuelHandler({
+  record(result) { results.push(result); }, socketSession: () => undefined,
+  handle: async () => new Response(null, { status: 404 }), flushResults: async () => 0,
+}, false);
+const joined: Array<{ intent: Record<string, unknown>; room: DuelRoom }> = [];
+
+await context.routeWebSocket('**/ws', socket => {
+  if (socket.url() !== origin.replace('https:', 'wss:') + '/ws') return socket.close();
+  // The fixture supplies a waiting opponent to each new quick-match socket;
+  // the real client, wire frames, DuelRoom and completion hook run unchanged.
+  let joinedThisSocket = false;
+  socket.onMessage(message => {
+    const intent = JSON.parse(String(message));
+    if (intent.t !== 'join') return;
+    assert.equal(joinedThisSocket, false, 'A rematch opens a fresh socket');
+    joinedThisSocket = true;
+    const room = new DuelRoom({ code: `RANK0${joined.length + 1}`, onEmpty() {}, onClosed() {}, onCompleted: publicResult });
+    stopTimer(room);
+    const first = makePlayer(fakeSocket(), 0, 'browser-player', 'Browser player');
+    first.ws = { send: data => socket.send(data), close: () => socket.close() };
+    const opponent = makePlayer(fakeSocket(), 1, 'waiting-opponent', 'Waiting opponent');
+    first.rankingSession = 'fixture-browser';
+    opponent.rankingSession = 'fixture-opponent';
+    joined.push({ intent, room });
+    room.join(first);
+    room.join(opponent);
+  });
+});
+
+function finishDuel(room: DuelRoom) {
+  const [winner, loser] = room.players;
+  for (let round = 1; round <= DUEL_ROUNDS_TO_WIN; round++) {
+    enterLive(room);
+    place(winner, -1.5, -3, [1, 0]);
+    place(loser, 0, -3, [0, 1]);
+    act(room, winner, round, ACTIONS.slash);
+    while (room.state === 'roundEnd') stepRoom(room, 1);
+  }
+}
 
 await context.route('**/*', async route => {
   const url = new URL(route.request().url());
@@ -98,8 +144,34 @@ try {
   await page.getByText('Your profile is no longer public.').waitFor();
   await page.getByRole('button', { name: 'Sign out' }).click();
   await page.getByRole('button', { name: 'Sign in with Google' }).waitFor();
+
+  await page.getByRole('link', { name: /Home/ }).click();
+  await page.locator('[data-action="online"]').click();
+  await page.locator('[data-quick]').click();
+  await page.locator('.online-hud').waitFor();
+  assert.equal(joined.length, 1);
+  finishDuel(joined[0].room);
+  const rematch = page.locator('[data-rematch]');
+  await rematch.waitFor();
+  assert.equal(results.length, 1);
+  // Let the real UI's 420 ms double-queue guard expire after quick match.
+  await page.waitForTimeout(450);
+  await rematch.click();
+  await page.locator('.online-hud').waitFor();
+  assert.equal(joined.length, 2);
+  for (const { intent } of joined) {
+    assert.equal(intent.room, undefined, 'Rematch joins a new public queue, not the previous room');
+    assert.notEqual(intent.create, true);
+  }
+  assert.notEqual(joined[0].room.code, joined[1].room.code);
+  finishDuel(joined[1].room);
+  await rematch.waitFor();
+  assert.equal(results.length, 2);
+  assert.notEqual(results[0].id, results[1].id);
+  for (const { room } of joined) stepRoom(room, 130); // repeated end frames do not write results
+  assert.equal(results.length, 2);
   assert.deepEqual(failures, []);
-  console.log('Leaderboard browser fixtures passed at 390px and 1280px');
+  console.log('Leaderboard browser fixtures passed at 390px and 1280px; result button queued a new ranked match');
 } finally {
   await browser.close();
 }
