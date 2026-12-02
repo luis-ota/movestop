@@ -17,6 +17,7 @@ import {
   type Spawn,
 } from './levels';
 import { buildSandboxLevel } from './sandbox';
+import { arenaCollider, omitArenaCover } from './arena-colliders';
 import {
   FLOOR_GLYPHS,
   createSpawnRandom,
@@ -1859,14 +1860,7 @@ export class Game {
         const z = r - this.halfH;
         this.floorCellList.push({ row: r, col: c, x, z });
         if (ch === '#') {
-          this.colliders.push({
-            minX: x - 0.5,
-            maxX: x + 0.5,
-            minZ: z - 0.5,
-            maxZ: z + 0.5,
-            active: true,
-            kind: 'wall',
-          });
+          this.colliders.push(arenaCollider('wall', x, z));
         } else if (ch === 'x') {
           crateCells.push({ row: r, col: c });
         } else if (ch === 'b') {
@@ -1895,7 +1889,7 @@ export class Game {
     const spawnCell = playerSpawn ?? { row: Math.floor(rows / 2), col: Math.floor(cols / 2) };
     const spawnX = spawnCell.col - this.halfW;
     const spawnZ = spawnCell.row - this.halfH;
-    const nearCamera = (x: number, z: number): boolean => z > spawnZ + 2 && Math.abs(x - spawnX) < 9;
+    const nearCamera = (x: number, z: number): boolean => omitArenaCover(x, z, spawnX, spawnZ);
 
     // cover: crates are hand-built boxes, not walls
     const tex = getTextures(this.loadout.theme);
@@ -1916,14 +1910,7 @@ export class Game {
       crate.castShadow = true;
       crate.receiveShadow = true;
       this.gameGroup.add(crate);
-      this.colliders.push({
-        minX: x - 0.43,
-        maxX: x + 0.43,
-        minZ: z - 0.43,
-        maxZ: z + 0.43,
-        active: true,
-        kind: 'crate',
-      });
+      this.colliders.push(arenaCollider('crate', x, z));
     }
 
     // powder kegs
@@ -1991,14 +1978,7 @@ export class Game {
     group.add(body, band1, band2, cap);
     group.position.set(x, 0, z);
     this.gameGroup.add(group);
-    const collider: Collider = {
-      minX: x - 0.37,
-      maxX: x + 0.37,
-      minZ: z - 0.37,
-      maxZ: z + 0.37,
-      active: true,
-      kind: 'barrel',
-    };
+    const collider: Collider = arenaCollider('barrel', x, z);
     const barrel: Barrel = { x, z, mesh: group, alive: true, fuse: -1, collider };
     collider.barrel = barrel;
     this.barrels.push(barrel);
@@ -2019,14 +1999,7 @@ export class Game {
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     this.gameGroup.add(mesh);
-    const collider: Collider = {
-      minX: x - 0.44,
-      maxX: x + 0.44,
-      minZ: z - 0.44,
-      maxZ: z + 0.44,
-      active: true,
-      kind: 'rock',
-    };
+    const collider: Collider = arenaCollider('rock', x, z);
     const rock: DestructibleRock = { x, z, mesh, hp: maxHp, maxHp, collider };
     collider.rock = rock;
     this.rocks.push(rock);

@@ -4,12 +4,12 @@ Issue #12 remains open for human Hard playtesting. The automated results below a
 
 ## Reproduce the automated sample
 
-Run `bun test tests/spawn.test.ts tests/levels.test.ts tests/spawn-audit.test.ts`. The audit expands each level by 9 as the existing campaign tests do, samples seeds 1–16 for each of four player cells (start and three row-major quantiles of initially reachable floor), and plans every authored wave with one RNG per attempt and per-wave occupied positions. The player remains stationary across those planned waves; this is a synthetic set of snapshots, not a possible playthrough. The walls, crates, barrels and rocks are all initially active. Runtime instead recalculates navigation from the actual player position and active colliders. Difficulty does not affect the placement selector; this sample does not simulate Hard combat.
+Run `bun test tests/spawn.test.ts tests/levels.test.ts tests/spawn-audit.test.ts`. The audit expands each level by 9 as the existing campaign tests do, samples seeds 1–16 for each of four player cells (start and three row-major quantiles of initially reachable floor), and plans every authored wave with one RNG per attempt and per-wave occupied positions. The player remains stationary across those planned waves; this is a synthetic set of snapshots, not a possible playthrough. It reconstructs the initial walls and cover using the same production helpers for collider dimensions and initial camera-foreground omission, with all created colliders active. It does not instantiate the game or exercise actual arena initialization, destructible cover, moving enemies or wave transitions. Runtime instead recalculates navigation from the actual player position and active colliders. Difficulty does not affect the placement selector; this sample does not simulate Hard combat. The older `spawn.test.ts` and `levels.test.ts` independently use uniform half-metre boxes and include cover omitted by runtime; their results are conservative model checks, not exact runtime geometry.
 
 | Level | 3-star time limit (s) | 2-star time limit (s) | Selections | Random placements outside jitter | Maximum nav distance (m) | Distinct start plans / 16 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | 1 | 30 | 48 | 256 | 0 | 30.87 | 1 |
-| 2 | 42 | 67.2 | 704 | 128 | 29.21 | 16 |
+| 2 | 42 | 67.2 | 704 | 128 | 28.63 | 16 |
 | 3 | 50 | 80 | 704 | 48 | 28.87 | 16 |
 | 4 | 50 | 80 | 768 | 144 | 31.63 | 16 |
 | 5 | 55 | 88 | 896 | 96 | 30.04 | 16 |
