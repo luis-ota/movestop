@@ -184,6 +184,24 @@ try {
       [start, offset, 'dummy-boundary']);
     assert.equal(await store.record({ ...window, id: randomUUID() }), ranked, `Opt-in: ${offset}`);
   }
+
+  await owner.query(`UPDATE leaderboard.accounts SET opted_in_at = $1::timestamptz - interval '1 hour'
+    WHERE subject = 'dummy-boundary'`, [start]);
+  // Creation must strictly precede start - 51 ms. Expiry must be strictly
+  // later than completion + 51 ms. The owner sets only fixture timestamps;
+  // each verdict comes from the restricted runtime role's real write query.
+  for (const [offset, ranked] of [['-1 microsecond', true], ['0 microseconds', false], ['1 microsecond', false]] as const) {
+    await owner.query(`UPDATE leaderboard.sessions SET created_at = $2::timestamptz - interval '51 milliseconds' + $3::interval
+      WHERE token_hash = $1`, [boundary, start, offset]);
+    assert.equal(await store.record({ ...window, id: randomUUID() }), ranked, `Session creation relative to start cutoff: ${offset}`);
+  }
+  await owner.query(`UPDATE leaderboard.sessions SET created_at = $2::timestamptz - interval '1 hour'
+    WHERE token_hash = $1`, [boundary, start]);
+  for (const [offset, ranked] of [['-1 microsecond', false], ['0 microseconds', false], ['1 microsecond', true]] as const) {
+    await owner.query(`UPDATE leaderboard.sessions SET expires_at = $2::timestamptz + interval '51 milliseconds' + $3::interval
+      WHERE token_hash = $1`, [boundary, completion, offset]);
+    assert.equal(await store.record({ ...window, id: randomUUID() }), ranked, `Session expiry relative to completion cutoff: ${offset}`);
+  }
   console.log('Leaderboard PostgreSQL integration passed');
 } finally {
   await Promise.all([app.end(), owner.end()]);

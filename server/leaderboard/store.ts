@@ -33,8 +33,9 @@ export interface RankingStore {
 
 type Query = (sql: string, parameters?: unknown[]) => Promise<{ rows: Record<string, unknown>[] }>;
 
-// Rollout requires a verified <=50 ms relative clock offset between the app
-// and database. Add a full millisecond for the app's Date.now() precision.
+// Conditional SQL guard, exercised with controlled timestamps in PG fixtures.
+// This cannot prove the underlying 50 ms bound; bootstrap blocks activation.
+// The extra millisecond covers the app's Date.now() precision.
 const ELIGIBILITY_MARGIN_MS = 51;
 
 export function postgresRankingStore(query: Query): RankingStore {

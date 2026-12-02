@@ -2,6 +2,8 @@
 
 The home page links to `/leaderboard` when the server enables the feature. Anyone can read the top ten. Campaign, quick match, and code-based rooms do not need a login. To rank, sign in with Google, choose a public nickname and explicitly opt in. Sign-out only revokes the current browser session; **Remove me from the leaderboard** hides the profile and deletes its public nickname. Opting in again restores previous ranked results under the new nickname.
 
+**Activation is blocked in this revision, even if `LEADERBOARD_ENABLED=1`.** The runtime does not initialize the ranking database pool or OAuth service. The rules below describe the intended feature and the behavior of fixtures, not a production rollout approval.
+
 ## What counts
 
 - Only normal server-authoritative first-to-three match completions in public quick-match rooms count. A private room, leave, disconnect, abandoned match, or shutdown without a normal completion never counts. There is no result write API for clients.
@@ -15,7 +17,9 @@ The home page links to `/leaderboard` when the server enables the feature. Anyon
 
 The game server records start and finish in integer milliseconds; PostgreSQL records session and consent changes at its native microsecond precision. Do not truncate or round database timestamps. The app and database clocks must remain within **50 ms of each other**; rank eligibility adds a full millisecond for app timestamp precision. A session and one continuous opt-in must begin strictly before `reported start − 51 ms` and remain effective strictly past `reported completion + 51 ms`. Exact boundary ties are ineligible, including expiry, revocation, or opting out at the cutoff. This intentionally excludes some legitimate duels when a player signs in or opts in immediately before the match or opts out or signs out just after it. Retrying does not move either cutoff.
 
-The bound is an operational assumption, not an offset this application measures or guarantees. Before enabling, verify the worst-case relative offset on every app host and the database host, and monitor synchronization continuously, including after reboot and failover. Do not enable if the bound cannot be established. Disable ranking if clock health becomes unknown, the clocks step unexpectedly, or the bound is exceeded; away from the guarded interval, elapsed wall-clock order is only reliable while the bound holds.
+The current SQL guard is conditional on that bound. The application cannot prove it for the full match interval or for a result that waits in the retry queue. A fresh, healthy sample at either endpoint cannot rule out a transient step between samples; a stale, failed, or ambiguous sample is not evidence at all. Nor can a later healthy sample retroactively certify a pending result. The runtime blocks activation before any ranked matches can be started or queued. Do not remove that block based on a startup probe, monitoring alert, or operational assumption.
+
+Prefer a follow-up design that uses database ordering rather than comparing wall clocks across hosts: capture a PostgreSQL eligibility witness before authoritative play starts and verify the same consent generation and session at a database observation after completion, without making gameplay wait. This would need a separately justified expiry check, fail-closed behavior when either observation is unavailable, and a decision about how to handle a legitimate post-completion sign-out or opt-out that beats the final observation. Alternatively, supply verifiable clock evidence that covers the entire interval, including gaps, steps, restart/failover, and the original evidence on every retry. Neither design has been established in this revision.
 
 ### Durability decision (unresolved; keep disabled)
 
@@ -31,7 +35,7 @@ Session tokens are random, stored only as hashes, and sent in `__Host-`, Secure,
 
 ## Operator rollout (not applied by this change)
 
-1. Keep `LEADERBOARD_ENABLED=0`. Require independent review, a decision on the durability tradeoff above, verification of the clock policy, and green Instabox rollout checks for the exact candidate SHA. The parent/authorized maintainer coordinates the shared slot and manually dispatches the `ci` workflow with `validate_leaderboard=true`. Both PostgreSQL 16 and Chromium steps must pass and the workflow summary must identify the candidate SHA; a normal PR check or a skipped step is not rollout evidence. Confirm real OAuth separately on an approved HTTPS test origin with isolated, non-production data.
+1. Keep `LEADERBOARD_ENABLED=0`. Green fixtures are evidence for disabled code only while the runtime activation block is in place. Before any rollout, require independent review of the replacement eligibility design, a decision on the durability tradeoff above, and green Instabox rollout checks for the exact candidate SHA. The parent/authorized maintainer coordinates the shared slot and manually dispatches the `ci` workflow with `validate_leaderboard=true`. Both PostgreSQL 16 and Chromium steps must pass and the workflow summary must identify the candidate SHA; a normal PR check or a skipped step is not rollout evidence. Confirm real OAuth separately on an approved HTTPS test origin with isolated, non-production data.
 2. In the existing **`movestop-wired`** project, complete Google Auth Platform **Branding** (MOVESTOP app name, maintained support/contact addresses, verified authorized domain `wired.rs`, home and privacy-policy URLs before publishing). Under **Audience**, choose External / Testing and allowlist only authorized testers. Under **Data Access**, request only `openid`; do not add email, profile, or Google API access. Under **Clients**, select **Web application** and register the exact authorized redirect URI:
 
    ```text
@@ -44,7 +48,7 @@ Session tokens are random, stored only as hashes, and sent in `__Host-`, Secure,
 
    | Variable | Value |
    | --- | --- |
-   | `LEADERBOARD_ENABLED` | `0` (default); `1` only after explicit rollout approval |
+   | `LEADERBOARD_ENABLED` | `0` (default); `1` is blocked in this revision |
    | `LEADERBOARD_PUBLIC_ORIGIN` | `https://movestop.wired.rs` (HTTPS, no path or trailing slash) |
    | `LEADERBOARD_GOOGLE_CLIENT_ID` | Google Web client ID |
    | `LEADERBOARD_GOOGLE_CLIENT_SECRET` | Corresponding secret; keep private |
@@ -56,5 +60,5 @@ Session tokens are random, stored only as hashes, and sent in `__Host-`, Secure,
 ## Verification commands
 
 - `bun test tests/leaderboard.test.ts tests/leaderboard-result-queue.test.ts`: dummy RSA-signed claims, fake HTTP and result stores, deterministic room and retry checks; no listener or external services.
-- `.github/workflows/ci.yml`, `validate_leaderboard=true`: disposable PostgreSQL 16 container on a private Docker network. Runs both numbered migrations as the owner and exercises the restricted runtime role, privacy, opt-in/opt-out and sign-out timing (including microseconds on either side of the cutoff), session expiry, duplicate results across runtime connections, and same-account exclusion. Never aim this test at shared or production data.
+- `.github/workflows/ci.yml`, `validate_leaderboard=true`: disposable PostgreSQL 16 container on a private Docker network. Runs both numbered migrations as the owner and exercises the restricted runtime role, privacy, duplicate results across runtime connections, and same-account exclusion. The boundary fixtures check exact cutoffs and one microsecond on either side for opt-in, opt-out, session creation, sign-out, and expiry. These verify the conditional SQL only, not the runtime clock assumption. Never aim this test at shared or production data.
 - The same workflow runs `bun --no-env-file e2e/leaderboard.e2e.ts` on its own `dist/` with Playwright Chromium: narrow/wide UI, safe text rendering, and the real rematch button through the browser client and in-memory authoritative room fixture. It uses no HTTP or game listener and makes no Google requests. This does not validate real OAuth, Google branding, or production proxy/DB configuration.

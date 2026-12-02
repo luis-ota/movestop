@@ -64,6 +64,19 @@ describe('leaderboard HTTP and sessions (no network)', () => {
     expect(disabledLeaderboard().status).toBe(404);
   });
 
+  it('refuses runtime activation with no whole-match proof, even with complete configuration', () => {
+    const warn = mock(() => {});
+    expect(configureLeaderboard({
+      LEADERBOARD_ENABLED: '1',
+      LEADERBOARD_PUBLIC_ORIGIN: origin,
+      LEADERBOARD_DATABASE_URL: 'postgres://movestop_leaderboard_app:dummy@db.example.invalid/movestop',
+      LEADERBOARD_GOOGLE_CLIENT_ID: clientId,
+      LEADERBOARD_GOOGLE_CLIENT_SECRET: 'dummy',
+    }, warn)).toBeNull();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith('[leaderboard] Activation blocked: match interval eligibility cannot be proven.');
+  });
+
   it('serves the public board and anonymous status without Google identity fields', async () => {
     const { service } = fixture();
     const top = await service.handle(new Request(`${origin}${LEADERBOARD_API}`));

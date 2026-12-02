@@ -3,8 +3,18 @@ import { googleOIDC } from './google';
 import { createLeaderboardService } from './service';
 import { postgresRankingStore } from './store';
 
-export function configureLeaderboard(env: NodeJS.ProcessEnv) {
+// Do not flip this constant as a rollout step. Replace the interlock with an
+// eligibility design that proves clock/order bounds for the whole match,
+// including retries. A startup probe, periodic sample or operator flag cannot
+// rule out a step or an unknown offset between observations.
+const MATCH_INTERVAL_PROOF_AVAILABLE = false;
+
+export function configureLeaderboard(env: NodeJS.ProcessEnv, warn = console.warn) {
   if (env.LEADERBOARD_ENABLED !== '1') return null;
+  if (!MATCH_INTERVAL_PROOF_AVAILABLE) {
+    warn('[leaderboard] Activation blocked: match interval eligibility cannot be proven.');
+    return null;
+  }
   try {
     const origin = new URL(env.LEADERBOARD_PUBLIC_ORIGIN ?? '');
     const database = new URL(env.LEADERBOARD_DATABASE_URL ?? '');
@@ -24,7 +34,7 @@ export function configureLeaderboard(env: NodeJS.ProcessEnv) {
     return createLeaderboardService(origin.origin, postgresRankingStore((sql, args) => pool.query(sql, args)),
       googleOIDC({ origin: origin.origin, clientId, clientSecret }));
   } catch {
-    console.warn('[leaderboard] Invalid configuration; feature is disabled.');
+    warn('[leaderboard] Invalid configuration; feature is disabled.');
     return null;
   }
 }
