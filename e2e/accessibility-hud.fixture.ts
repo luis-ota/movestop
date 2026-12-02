@@ -14,6 +14,7 @@ const ui = new UI(document.querySelector('#ui')!, () => save, new Proxy({
   pause: () => { mode = ''; ui.showPause(); },
   resume: () => { mode = 'campaign'; ui.showHUD(); },
   toggleEconomy: () => { save.economy = !save.economy; ui.showPause(); },
+  // Record raw UI requests, including idle releases that the live source mixer drops.
   touchFire: (on: boolean) => actions.push(`fire:${on}`),
   touchSlash: () => actions.push('slash'), touchParry: () => actions.push('parry'),
   touchDash: () => actions.push('dash'), touchSpecial: () => actions.push('iai'),

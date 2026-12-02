@@ -143,9 +143,13 @@ try {
       await page.keyboard.press('Enter'); // Enter is also the saved Fire binding.
       assert.notEqual(await economy.getAttribute('aria-pressed'), initialEconomy);
       assert.ok(await economy.evaluate(el => el === document.activeElement && el.matches(':focus-visible')));
+      // Each Pause render requests a touch-only release, even on a fine pointer.
+      // Match the entire log: no Fire press, translated key, or other action.
+      assert.deepEqual(await actions(page), ['fire:false'], 'Enter rerender only releases touch fire');
       await page.keyboard.press('Space');
       assert.equal(await economy.getAttribute('aria-pressed'), initialEconomy);
       assert.ok(await economy.evaluate(el => el === document.activeElement && el.matches(':focus-visible')));
+      assert.deepEqual(await actions(page), ['fire:false'], 'Space rerender only releases touch fire');
       await page.keyboard.press('Escape');
       assert.ok(await page.locator('.hud-screen').evaluate(el => el === document.activeElement));
       assert.deepEqual(await actions(page), []);
@@ -159,11 +163,13 @@ try {
       for (const action of ['restart', 'quit', 'mute', 'economy', 'settings']) await tab(page, `[data-screen="pause"] [data-action="${action}"]`);
       await page.keyboard.press('Enter');
       assert.ok(await page.getByRole('heading', { name: 'Controls' }).evaluate(el => el === document.activeElement));
+      assert.deepEqual(await actions(page), ['fire:false'], 'opening Controls releases touch fire');
       await page.keyboard.press('Escape');
       assert.ok(await page.locator(pauseSettings).evaluate(el => el === document.activeElement));
+      assert.deepEqual(await actions(page), ['fire:false'], 'returning to Pause releases touch fire');
       await page.keyboard.press('Escape');
       assert.ok(await page.locator('.hud-screen').evaluate(el => el === document.activeElement));
-      assert.deepEqual(await actions(page), ['fire:false', 'fire:false']); // settings open/return clear touch state
+      assert.deepEqual(await actions(page), [], 'resuming from Pause emits no gameplay action or touch cleanup');
 
       await show(page, 'duel');
       await actions(page);
