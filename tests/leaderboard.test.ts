@@ -5,7 +5,7 @@ import { configureLeaderboard } from '../server/leaderboard/bootstrap';
 import { rankedDuelHandler } from '../server/leaderboard/duel-results';
 import { GOOGLE_CALLBACK, digest, googleOIDC, newToken, verifyGoogleIdentity } from '../server/leaderboard/google';
 import { createLeaderboardService, disabledLeaderboard, parseNickname } from '../server/leaderboard/service';
-import type { LoginAttempt, RankedMatch, RankingStore } from '../server/leaderboard/store';
+import { postgresRankingStore, type LoginAttempt, type RankedMatch, type RankingStore } from '../server/leaderboard/store';
 import { LEADERBOARD_API } from '../src/shared/leaderboard';
 import { ACTIONS, DUEL_ROUNDS_TO_WIN } from '../src/shared/duel';
 import { act, enterLive, fakeSocket, makePlayer, messagesOf, place, stepRoom, stopTimer } from './support/duel-harness';
@@ -155,6 +155,21 @@ describe('Google token verification (local dummy keys)', () => {
 });
 
 describe('authoritative match completion (mock persistence)', () => {
+  it('widens both eligibility bounds without changing the stored completion time', async () => {
+    const query = mock(async (_sql: string, _args?: unknown[]) => ({ rows: [{ id: 'result' }] }));
+    const store = postgresRankingStore(query);
+    const startedAt = 1_700_000_000_123, completedAt = startedAt + 10_000;
+    const match: RankedMatch = { id: 'result', startedAt, completedAt,
+      winner: { session: 'one', skin: 'skin-oni' }, loser: { session: 'two', skin: 'skin-kitsune' } };
+    expect(await store.record(match)).toBe(true);
+    expect(query.mock.calls[0][1]).toEqual(['result', 'one', 'two', new Date(startedAt - 51),
+      'skin-oni', 'skin-kitsune', new Date(completedAt), new Date(completedAt + 51)]);
+    for (const invalid of [NaN, Infinity, startedAt - 1, completedAt + 0.25, Number.MAX_SAFE_INTEGER]) {
+      expect(await store.record({ ...match, completedAt: invalid })).toBe(false);
+    }
+    expect(query).toHaveBeenCalledTimes(1);
+  });
+
   it('only enqueues completed public matches between two different session digests', async () => {
     const { service, record, warn } = fixture();
     function play(privateRoom: boolean, mode: 'finished' | 'guest' | 'same-session' | 'forfeit' | 'aborted') {

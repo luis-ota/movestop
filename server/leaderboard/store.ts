@@ -33,6 +33,10 @@ export interface RankingStore {
 
 type Query = (sql: string, parameters?: unknown[]) => Promise<{ rows: Record<string, unknown>[] }>;
 
+// Rollout requires a verified <=50 ms relative clock offset between the app
+// and database. Add a full millisecond for the app's Date.now() precision.
+const ELIGIBILITY_MARGIN_MS = 51;
+
 export function postgresRankingStore(query: Query): RankingStore {
   return {
     async top() {
@@ -107,9 +111,15 @@ export function postgresRankingStore(query: Query): RankingStore {
     },
     async record(match) {
       const { id, winner, loser, startedAt, completedAt } = match;
-      if (winner.session === loser.session || startedAt > completedAt) return false;
+      if (winner.session === loser.session || !Number.isSafeInteger(startedAt) ||
+          !Number.isSafeInteger(completedAt) || startedAt > completedAt) return false;
+      const earliestStart = new Date(startedAt - ELIGIBILITY_MARGIN_MS);
+      const latestCompletion = new Date(completedAt + ELIGIBILITY_MARGIN_MS);
+      if (!Number.isFinite(earliestStart.getTime()) || !Number.isFinite(latestCompletion.getTime())) return false;
       // Lock the same session/account rows changed by auth/profile actions, then
-      // check the entire match interval even if the result has been delayed.
+      // require coverage of the full uncertainty interval, including both ends.
+      // Compare against native PG timestamps: truncating or rounding an auth
+      // change could move it outside the uncertain interval and admit a result.
       const { rows } = await query(`
         WITH participants AS MATERIALIZED (
           SELECT s.token_hash, s.created_at, s.expires_at, s.revoked_at,
@@ -119,15 +129,15 @@ export function postgresRankingStore(query: Query): RankingStore {
           ORDER BY s.token_hash FOR SHARE OF s, a
         ), eligible AS (
           SELECT token_hash, account_id FROM participants
-          WHERE created_at < $4::timestamptz AND least(expires_at, revoked_at) > $7::timestamptz
-            AND (opted_in_at < $4 OR closed_consents @> tstzrange($4, $7, '[]'))
+          WHERE created_at < $4::timestamptz AND least(expires_at, revoked_at) > $8::timestamptz
+            AND (opted_in_at < $4 OR closed_consents @> tstzrange($4, $8, '[]'))
         )
         INSERT INTO leaderboard.matches (id, winner_id, loser_id, winner_skin, loser_skin, completed_at)
         SELECT $1, w.account_id, l.account_id, $5, $6, $7
         FROM eligible w CROSS JOIN eligible l
         WHERE w.token_hash = $2 AND l.token_hash = $3 AND w.account_id <> l.account_id
         ON CONFLICT (id) DO NOTHING RETURNING id`,
-      [id, winner.session, loser.session, new Date(startedAt), winner.skin, loser.skin, new Date(completedAt)]);
+      [id, winner.session, loser.session, earliestStart, winner.skin, loser.skin, new Date(completedAt), latestCompletion]);
       return rows.length === 1;
     },
     async prune() {

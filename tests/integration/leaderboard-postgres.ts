@@ -26,8 +26,8 @@ async function signIn(subject: string, previous: string | null = null) {
 }
 
 async function startTime() {
-  // Use the fixture DB clock and allow its fractional milliseconds to pass.
-  await Bun.sleep(3);
+  // Leave room for the eligibility guard in ordinary, non-boundary cases.
+  await Bun.sleep(65);
   const { rows } = await owner.query('SELECT clock_timestamp() AS start');
   return (rows[0].start as Date).getTime();
 }
@@ -103,7 +103,7 @@ try {
 
   const beforeRemoving = await startTime();
   const completedBeforeOptOut = match(alpha, beta, beforeRemoving);
-  await Bun.sleep(3);
+  await Bun.sleep(65);
   assert.equal(await store.saveProfile(beta, null), true);
   assert.deepEqual(await store.profile(beta), { nickname: null });
   assert.equal((await store.top()).length, 1);
@@ -118,7 +118,7 @@ try {
   assert.equal(await store.record(match(alpha, beta, beforeEditing)), true); // nickname edits preserve consent
 
   const completedBeforeSignOut = match(alpha, beta, await startTime());
-  await Bun.sleep(3);
+  await Bun.sleep(65);
   await store.revokeSession(beta);
   assert.equal(await store.profile(beta), null);
   assert.equal(await store.record(completedBeforeSignOut), true);
@@ -147,6 +147,43 @@ try {
   await owner.query("UPDATE leaderboard.sessions SET expires_at = clock_timestamp() - interval '25 hours' WHERE token_hash = $1", [alpha]);
   await store.prune();
   assert.equal((await owner.query('SELECT 1 FROM leaderboard.sessions WHERE token_hash=$1', [alpha])).rowCount, 0);
+
+  // Write the fixture cutoffs as native PG timestamps, not JavaScript Dates:
+  // converting the cutoff through JS would hide the sub-millisecond bug.
+  const boundary = await signIn('dummy-boundary');
+  const opponent = await signIn('dummy-boundary-opponent');
+  await store.saveProfile(boundary, 'Boundary');
+  await store.saveProfile(opponent, 'Boundary opponent');
+  const window = match(boundary, opponent, await startTime());
+  const completion = new Date(window.completedAt);
+  const cutoffs = [
+    { offset: '-1 microsecond', ranked: false },
+    { offset: '0 microseconds', ranked: false },
+    { offset: '1 microsecond', ranked: false }, // same millisecond as the recorded completion
+    { offset: '50999 microseconds', ranked: false }, // just inside the conservative cutoff
+    { offset: '51000 microseconds', ranked: false }, // exact cutoff: no inferred order
+    { offset: '51001 microseconds', ranked: true },
+  ];
+  for (const { offset, ranked } of cutoffs) {
+    await owner.query(`UPDATE leaderboard.accounts SET nickname = NULL, opted_in_at = NULL,
+      closed_consents = tstzmultirange(tstzrange($2::timestamptz - interval '1 hour',
+        $2::timestamptz + $3::interval, '()')) WHERE subject = $1`, ['dummy-boundary', completion, offset]);
+    assert.equal(await store.record({ ...window, id: randomUUID() }), ranked, `Opt-out: ${offset}`);
+  }
+  await owner.query(`UPDATE leaderboard.accounts SET nickname = 'Boundary', opted_in_at = $1::timestamptz - interval '1 hour',
+    closed_consents = '{}' WHERE subject = 'dummy-boundary'`, [completion]);
+  for (const { offset, ranked } of cutoffs) {
+    await owner.query('UPDATE leaderboard.sessions SET revoked_at = $2::timestamptz + $3::interval WHERE token_hash = $1',
+      [boundary, completion, offset]);
+    assert.equal(await store.record({ ...window, id: randomUUID() }), ranked, `Sign-out: ${offset}`);
+  }
+  await owner.query('UPDATE leaderboard.sessions SET revoked_at = NULL WHERE token_hash = $1', [boundary]);
+  const start = new Date(window.startedAt);
+  for (const [offset, ranked] of [['-51001 microseconds', true], ['-51000 microseconds', false], ['-50999 microseconds', false]] as const) {
+    await owner.query('UPDATE leaderboard.accounts SET opted_in_at = $1::timestamptz + $2::interval WHERE subject = $3',
+      [start, offset, 'dummy-boundary']);
+    assert.equal(await store.record({ ...window, id: randomUUID() }), ranked, `Opt-in: ${offset}`);
+  }
   console.log('Leaderboard PostgreSQL integration passed');
 } finally {
   await Promise.all([app.end(), owner.end()]);
