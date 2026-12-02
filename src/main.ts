@@ -17,6 +17,7 @@ import { setTouchAim } from './game/touch-aim';
 import { OnlineUI } from './ui/online';
 import { createDuelForfeit } from './ui/duel-forfeit';
 import type { DuelSnapshot } from './shared/duel';
+import { LEADERBOARD_PATH } from './shared/leaderboard';
 import { installKeyboardMapping } from './game/keyboard-mapping';
 import { guardGlobalKeyDown } from './game/keyboard-context';
 import { loadControls, padKey } from './game/control-preferences';
@@ -317,7 +318,8 @@ ui.setLevel(currentLevelId);
 ui.setMuted(save.muted);
 audio.setMuted(save.muted);
 game.setEconomy(save.economy);
-ui.showMenu();
+if (window.location.pathname === LEADERBOARD_PATH) ui.showLeaderboard();
+else ui.showMenu();
 
 document.getElementById('boot')?.classList.add('gone');
 

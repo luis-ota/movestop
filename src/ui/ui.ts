@@ -32,6 +32,8 @@ import * as THREE from 'three';
 import { PlayerAvatar } from '../game/voxel';
 import { bindTouchLifecycle, duelTouchHud, emptyTouchHud, renderTouchHud, TouchFireSources, loadDragToFire, saveDragToFire } from './mobile-controls';
 import type { DuelSnapshot } from '../shared/duel';
+import { LEADERBOARD_PATH } from '../shared/leaderboard';
+import { leaderboardEnabled, renderLeaderboard } from './leaderboard';
 
 export type ShopTab = 'personagens' | 'temas' | 'rastros' | 'melhorias' | 'moedas';
 
@@ -256,6 +258,7 @@ export class UI {
   private getSave: () => SaveData;
   private actions: UIActions;
   private active = '';
+  private leaderboardAvailable = false;
   private settingsOrigin: 'menu' | 'pause' = 'menu';
   private cleanupSettings: (() => void) | null = null;
   private tab: ShopTab = 'personagens';
@@ -291,6 +294,7 @@ export class UI {
     try { this.dragToFire = loadDragToFire(window.localStorage); } catch { /* Use the default. */ }
     this.root.innerHTML = `
       <div class="screen menu-screen" data-screen="menu"></div>
+      <div class="screen ranking-screen" data-screen="leaderboard"></div>
       <div class="screen" data-screen="settings"></div>
       <div class="screen" data-screen="levels"></div>
       <div class="screen" data-screen="roster"></div>
@@ -343,6 +347,11 @@ export class UI {
 
     this.bind();
     this.buildHud();
+    void leaderboardEnabled().then(enabled => {
+      this.leaderboardAvailable = enabled;
+      const link = this.root.querySelector<HTMLElement>('[data-ranking-link]');
+      if (link) link.hidden = !enabled;
+    });
   }
 
   private bind(): void {
@@ -797,6 +806,7 @@ export class UI {
         <nav class="menu-actions" aria-label="Menu principal">
           <button class="btn lg" data-action="play">${cleared > 0 ? 'Continuar' : 'Jogar'} <span class="arr">→</span></button>
           <button class="btn ghost" data-action="online">Duelo online <span class="beta">beta</span></button>
+          <a class="btn ghost ranking-link" data-ranking-link href="${LEADERBOARD_PATH}"${this.leaderboardAvailable ? '' : ' hidden'}>Leaderboard</a>
           <button class="btn ghost" data-action="levels">Campanha</button>
           <button class="btn ghost" data-action="roster">Personagens</button>
           <button class="btn ghost" data-action="settings">Controls</button>
@@ -821,6 +831,11 @@ export class UI {
     `;
     this.activate('menu');
     void nextIdx;
+  }
+
+  showLeaderboard(): void {
+    this.activate('leaderboard');
+    renderLeaderboard(this.screen('leaderboard'), skinPreview);
   }
 
   showLevels(): void {

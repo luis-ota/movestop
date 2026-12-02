@@ -1,0 +1,129 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { Pool } from 'pg';
+import { digest, newToken } from '../../server/leaderboard/google';
+import { postgresRankingStore, type RankedMatch } from '../../server/leaderboard/store';
+
+if (process.env.CI !== 'true' || process.env.LEADERBOARD_DISPOSABLE_CI !== '1') {
+  throw new Error('Run only on the isolated leaderboard CI container network');
+}
+
+// No environment DSN override. This hostname is an alias only on the CI job's
+// private Docker network, using only fixture credentials and an empty database.
+const host = 'leaderboard-ci-db';
+const database = 'movestop';
+const owner = new Pool({ host, database, user: 'postgres', password: 'ci-owner-fixture', max: 1 });
+const app = new Pool({ host, database, user: 'movestop_leaderboard_app', password: 'ci-runtime-fixture', max: 4 });
+const store = postgresRankingStore((sql, params) => app.query(sql, params));
+const issuer = 'https://accounts.google.com' as const;
+const session = () => digest(newToken());
+
+async function signIn(subject: string, previous: string | null = null) {
+  const token = session();
+  await store.createSession({ issuer, subject }, token, previous);
+  assert.deepEqual(await store.profile(token), { nickname: null });
+  return token;
+}
+
+async function startTime() {
+  // Use the fixture DB clock and allow its fractional milliseconds to pass.
+  await Bun.sleep(3);
+  const { rows } = await owner.query('SELECT clock_timestamp() AS start');
+  return (rows[0].start as Date).getTime();
+}
+
+try {
+  assert.equal((await owner.query("SELECT to_regnamespace('leaderboard') AS existing")).rows[0].existing, null);
+  await owner.query(`REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+    CREATE ROLE movestop_migrator NOLOGIN;
+    CREATE ROLE movestop_leaderboard_app LOGIN PASSWORD 'ci-runtime-fixture';
+    GRANT CREATE ON DATABASE movestop TO movestop_migrator;
+    REVOKE CONNECT ON DATABASE movestop FROM PUBLIC;
+    GRANT CONNECT ON DATABASE movestop TO movestop_leaderboard_app`);
+  await owner.query('SET ROLE movestop_migrator');
+  await owner.query(await Bun.file(new URL('../../server/leaderboard/migrations/001_leaderboard.sql', import.meta.url)).text());
+  await owner.query('RESET ROLE');
+  await assert.rejects(app.query('CREATE TABLE leaderboard.not_allowed (id uuid)'), { code: '42501' });
+  await assert.rejects(app.query('DELETE FROM leaderboard.matches'), { code: '42501' });
+  await assert.rejects(app.query("UPDATE leaderboard.accounts SET subject = 'not-allowed'"), { code: '42501' });
+
+  const expiredState = session(), state = session();
+  const attempt = { verifier: newToken(), nonce: newToken() };
+  await store.startLogin(state, attempt);
+  const consumed = await Promise.all([store.consumeLogin(state), store.consumeLogin(state)]);
+  assert.equal(consumed.filter(x => x === null).length, 1);
+  assert.deepEqual(consumed.find(Boolean), attempt);
+  await store.startLogin(expiredState, attempt);
+  await owner.query("UPDATE leaderboard.login_attempts SET expires_at = clock_timestamp() - interval '1 second' WHERE state_hash = $1", [expiredState]);
+  assert.equal(await store.consumeLogin(expiredState), null);
+
+  const alpha = await signIn('dummy-alpha');
+  const betaOld = await signIn('dummy-beta');
+  const beta = await signIn('dummy-beta', betaOld);
+  assert.equal(await store.profile(betaOld), null);
+  assert.equal(await store.saveProfile(alpha, 'Alpha'), true);
+  const early = await startTime();
+  const match = (winner: string, loser: string, startedAt: number, winnerSkin = 'skin-oni'): RankedMatch => ({
+    id: randomUUID(), startedAt, completedAt: Math.max(Date.now(), startedAt),
+    winner: { session: winner, skin: winnerSkin }, loser: { session: loser, skin: 'skin-kitsune' },
+  });
+  assert.equal(await store.record(match(alpha, beta, early)), false); // signed in but not opted in
+  await Bun.sleep(3);
+  assert.equal(await store.saveProfile(beta, 'Beta'), true);
+  assert.equal(await store.record(match(alpha, beta, early)), false); // opted in too late
+  const started = await startTime();
+  assert.equal(await store.record(match(alpha, betaOld, started)), false); // replaced session
+  const alphaOtherSession = session();
+  await store.createSession({ issuer, subject: 'dummy-alpha' }, alphaOtherSession, null);
+  assert.deepEqual(await store.profile(alphaOtherSession), { nickname: 'Alpha' });
+  assert.equal(await store.record(match(alpha, alphaOtherSession, await startTime())), false); // same account, different sessions
+
+  const first = match(alpha, beta, started);
+  assert.deepEqual((await Promise.all([store.record(first), store.record(first)])).sort(), [false, true]);
+  const rematch = match(alpha, beta, await startTime(), 'skin-ronin');
+  rematch.completedAt = first.completedAt + 1;
+  assert.equal(await store.record(rematch), true);
+  assert.deepEqual(await store.top(), [
+    { nickname: 'Alpha', wins: 2, matches: 2, skin: 'skin-ronin' },
+    { nickname: 'Beta', wins: 0, matches: 2, skin: 'skin-kitsune' },
+  ]);
+
+  const beforeRemoving = await startTime();
+  assert.equal(await store.saveProfile(beta, null), true);
+  assert.deepEqual(await store.profile(beta), { nickname: null });
+  assert.equal((await store.top()).length, 1);
+  await Bun.sleep(3);
+  assert.equal(await store.saveProfile(beta, 'Beta again'), true);
+  assert.equal(await store.record(match(alpha, beta, beforeRemoving)), false);
+  assert.equal((await store.top())[1].nickname, 'Beta again');
+  const beforeEditing = await startTime();
+  assert.equal(await store.saveProfile(beta, 'Beta renamed'), true);
+  assert.equal(await store.record(match(alpha, beta, beforeEditing)), true); // nickname edits preserve consent
+
+  await store.revokeSession(beta);
+  assert.equal(await store.record(match(alpha, beta, await startTime())), false);
+  await owner.query("UPDATE leaderboard.sessions SET expires_at = clock_timestamp() - interval '1 second' WHERE token_hash = $1", [alpha]);
+  assert.equal(await store.profile(alpha), null);
+  assert.equal(await store.saveProfile(alpha, 'Rejected'), false);
+  assert.equal(await store.record(match(alpha, alphaOtherSession, await startTime())), false);
+
+  // Build a tied field larger than the public limit. Compare ordering to a
+  // fixture-only owner query (UUID must never appear in the public response).
+  for (let index = 0; index < 12; index++) {
+    const player = await signIn(`dummy-tied-${index}`);
+    assert.equal(await store.saveProfile(player, `Tied ${index}`), true);
+    assert.equal(await store.record(match(player, alphaOtherSession, await startTime())), true);
+  }
+  const tied = (await owner.query("SELECT nickname FROM leaderboard.accounts WHERE nickname LIKE 'Tied %' ORDER BY id")).rows;
+  const board = await store.top();
+  assert.equal(board.length, 10);
+  assert.equal(board[0].nickname, 'Alpha');
+  assert.deepEqual(board.slice(1).map(row => row.nickname), tied.slice(0, 9).map(row => row.nickname));
+  assert.deepEqual(Object.keys(board[0]).sort(), ['matches', 'nickname', 'skin', 'wins']);
+  await store.prune();
+  assert.equal((await owner.query('SELECT 1 FROM leaderboard.login_attempts WHERE state_hash=$1', [expiredState])).rowCount, 0);
+  assert.equal((await owner.query('SELECT 1 FROM leaderboard.sessions WHERE token_hash=$1', [alpha])).rowCount, 0);
+  console.log('Leaderboard PostgreSQL integration passed');
+} finally {
+  await Promise.all([app.end(), owner.end()]);
+}

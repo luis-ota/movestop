@@ -27,6 +27,8 @@ export interface ServerPlayer {
   side: 0 | 1;
   name: string;
   skin?: string;
+  /** Server-only digest attached at WebSocket upgrade; never sent on the wire. */
+  rankingSession?: string;
   ws: RoomSocket;
   x: number;
   z: number;
@@ -79,6 +81,15 @@ interface RoomOptions {
   code: string;
   onEmpty: (room: DuelRoom) => void;
   onClosed: (room: DuelRoom) => void;
+  onCompleted?: (result: CompletedDuel) => void;
+}
+
+export interface CompletedDuel {
+  id: string;
+  startedAt: number;
+  completedAt: number;
+  winner: ServerPlayer;
+  loser: ServerPlayer;
 }
 
 const colliders = duelColliders();
@@ -132,11 +143,14 @@ export class DuelRoom {
   private closed = false;
   private lastSnapshotAt = 0;
   private timePulse = 0;
+  private readonly onCompleted?: RoomOptions['onCompleted'];
+  private completion: Pick<CompletedDuel, 'id' | 'startedAt'> | null = null;
 
   constructor(options: RoomOptions) {
     this.code = options.code;
     this.onEmpty = options.onEmpty;
     this.onClosed = options.onClosed;
+    this.onCompleted = options.onCompleted;
     this.timer = setInterval(() => this.tickRoom(), DUEL_TICK_MS);
   }
 
@@ -214,6 +228,7 @@ export class DuelRoom {
   }
 
   private beginMatch(): void {
+    this.completion = this.onCompleted ? { id: crypto.randomUUID(), startedAt: Date.now() } : null;
     for (const p of this.players) {
       const spawn = spawnPoint(p.side);
       p.x = spawn.x;
@@ -594,6 +609,11 @@ export class DuelRoom {
       this.matchWinner = winner?.id ?? null;
       this.broadcast({ t: 'event', kind: 'match', who: this.matchWinner ?? '' });
       this.broadcast({ t: 'end', winner: this.matchWinner, score: this.score, reason: 'melhor de cinco' });
+      const completion = this.completion;
+      this.completion = null;
+      if (completion && winner && winner !== target && this.players.length === 2) {
+        this.onCompleted?.({ ...completion, completedAt: Date.now(), winner, loser: target });
+      }
     } else {
       this.state = 'roundEnd';
       this.stateTimer = DUEL_RULES.roundDelay;

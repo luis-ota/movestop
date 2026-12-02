@@ -18,3 +18,5 @@ The files in [`public/fonts/`](public/fonts/) are distributed under the SIL Open
 ## Runtime and build dependencies
 
 The main dependencies include Three.js (MIT), TypeScript (Apache-2.0), Vite (MIT), Playwright (Apache-2.0) and Bun (MIT). Their complete license texts are distributed with the respective packages and are not duplicated here.
+
+Server-side Google ID token verification uses [JOSE](https://github.com/panva/jose) (MIT).

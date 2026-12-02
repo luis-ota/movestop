@@ -54,6 +54,27 @@ jobs:
         timeout-minutes: 5
         run: bun test
 
+      - name: Leaderboard integration (isolated PostgreSQL 16)
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          network="movestop-ranking-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          database="${network}-db"
+          trap 'docker rm -fv "$database" >/dev/null 2>&1 || true; docker network rm "$network" >/dev/null 2>&1 || true' EXIT
+          docker network create --internal "$network"
+          docker run -d --name "$database" --network "$network" --network-alias leaderboard-ci-db \
+            --env POSTGRES_DB=movestop --env POSTGRES_PASSWORD=ci-owner-fixture postgres:16-alpine
+          for attempt in {1..30}; do
+            if docker exec "$database" pg_isready -h 127.0.0.1 -U postgres -d movestop -q; then break; fi
+            sleep 1
+          done
+          docker exec "$database" pg_isready -h 127.0.0.1 -U postgres -d movestop -q
+          docker run --rm --network "$network" --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --env CI=true --env LEADERBOARD_DISPOSABLE_CI=1 --env HOME=/tmp --env TMPDIR=/tmp \
+            --tmpfs /tmp:rw,nosuid,nodev,noexec,size=16m --workdir /app \
+            --mount "type=bind,src=$GITHUB_WORKSPACE,dst=/app,readonly" \
+            --entrypoint bun oven/bun:1.4.4-alpine --no-env-file tests/integration/leaderboard-postgres.ts
+
       - name: Typecheck + build do cliente
         timeout-minutes: 5
         run: bun run build

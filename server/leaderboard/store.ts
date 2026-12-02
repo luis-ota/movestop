@@ -1,0 +1,136 @@
+import { randomUUID } from 'node:crypto';
+import { LEADERBOARD_LIMIT, type RankedPlayer, type RankingProfile } from '../../src/shared/leaderboard';
+
+export interface LoginAttempt {
+  verifier: string;
+  nonce: string;
+}
+
+export interface GoogleIdentity {
+  issuer: 'https://accounts.google.com';
+  subject: string;
+}
+
+export interface RankedMatch {
+  id: string;
+  startedAt: number;
+  completedAt: number;
+  winner: { session: string; skin: string };
+  loser: { session: string; skin: string };
+}
+
+export interface RankingStore {
+  top(): Promise<RankedPlayer[]>;
+  profile(session: string): Promise<RankingProfile | null>;
+  saveProfile(session: string, nickname: string | null): Promise<boolean>;
+  startLogin(state: string, attempt: LoginAttempt): Promise<void>;
+  consumeLogin(state: string): Promise<LoginAttempt | null>;
+  createSession(identity: GoogleIdentity, session: string, previous: string | null): Promise<void>;
+  revokeSession(session: string): Promise<void>;
+  record(match: RankedMatch): Promise<boolean>;
+  prune(): Promise<void>;
+}
+
+type Query = (sql: string, parameters?: unknown[]) => Promise<{ rows: Record<string, unknown>[] }>;
+
+export function postgresRankingStore(query: Query): RankingStore {
+  return {
+    async top() {
+      const { rows } = await query(`
+        WITH results AS (
+          SELECT winner_id AS player, true AS won FROM leaderboard.matches
+          UNION ALL SELECT loser_id, false FROM leaderboard.matches
+        ), top AS (
+          SELECT a.id, a.nickname, count(*) AS matches, count(*) FILTER (WHERE r.won) AS wins
+          FROM results r JOIN leaderboard.accounts a ON a.id = r.player
+          WHERE a.opted_in_at IS NOT NULL
+          GROUP BY a.id ORDER BY wins DESC, matches ASC, a.id ASC LIMIT $1
+        )
+        SELECT t.nickname, t.wins, t.matches, last.skin
+        FROM top t CROSS JOIN LATERAL (
+          (SELECT winner_skin AS skin, completed_at, id FROM leaderboard.matches
+           WHERE winner_id = t.id ORDER BY completed_at DESC, id DESC LIMIT 1)
+          UNION ALL
+          (SELECT loser_skin AS skin, completed_at, id FROM leaderboard.matches
+           WHERE loser_id = t.id ORDER BY completed_at DESC, id DESC LIMIT 1)
+          ORDER BY completed_at DESC, id DESC LIMIT 1
+        ) last
+        ORDER BY t.wins DESC, t.matches ASC, t.id ASC`, [LEADERBOARD_LIMIT]);
+      return rows.map(row => ({ nickname: String(row.nickname), skin: String(row.skin),
+        matches: Number(row.matches), wins: Number(row.wins) }));
+    },
+    async profile(session) {
+      const { rows } = await query(`
+        SELECT a.nickname FROM leaderboard.sessions s JOIN leaderboard.accounts a ON a.id = s.account_id
+        WHERE s.token_hash = $1 AND s.expires_at > statement_timestamp()`, [session]);
+      return rows[0] ? { nickname: rows[0].nickname as string | null } : null;
+    },
+    async saveProfile(session, nickname) {
+      const { rows } = await query(`
+        WITH valid AS (
+          SELECT account_id FROM leaderboard.sessions
+          WHERE token_hash = $1 AND expires_at > statement_timestamp() FOR SHARE
+        )
+        UPDATE leaderboard.accounts a SET nickname = $2,
+          opted_in_at = CASE WHEN $2::text IS NULL THEN NULL
+            ELSE coalesce(a.opted_in_at, clock_timestamp()) END
+        FROM valid WHERE a.id = valid.account_id RETURNING a.id`, [session, nickname]);
+      return rows.length === 1;
+    },
+    async startLogin(state, { verifier, nonce }) {
+      await query(`INSERT INTO leaderboard.login_attempts (state_hash, verifier, nonce, expires_at)
+        VALUES ($1, $2, $3, statement_timestamp() + interval '10 minutes')`, [state, verifier, nonce]);
+    },
+    async consumeLogin(state) {
+      const { rows } = await query(`DELETE FROM leaderboard.login_attempts
+        WHERE state_hash = $1 AND expires_at > statement_timestamp() RETURNING verifier, nonce`, [state]);
+      return (rows[0] as unknown as LoginAttempt | undefined) ?? null;
+    },
+    async createSession({ issuer, subject }, session, previous) {
+      // A conflict wait and fresh snapshot are needed for concurrent first logins.
+      await query(`INSERT INTO leaderboard.accounts (id, issuer, subject) VALUES ($1, $2, $3)
+        ON CONFLICT (issuer, subject) DO NOTHING`, [randomUUID(), issuer, subject]);
+      await query(`WITH revoked AS (DELETE FROM leaderboard.sessions WHERE token_hash = $4)
+        INSERT INTO leaderboard.sessions (token_hash, account_id, expires_at)
+        SELECT $3, id, statement_timestamp() + interval '7 days' FROM leaderboard.accounts
+        WHERE issuer = $1 AND subject = $2`, [issuer, subject, session, previous]);
+    },
+    async revokeSession(session) {
+      await query('DELETE FROM leaderboard.sessions WHERE token_hash = $1', [session]);
+    },
+    async record(match) {
+      const { id, winner, loser, startedAt, completedAt } = match;
+      if (winner.session === loser.session) return false;
+      // Recheck both sessions and continuous consent in the same statement as
+      // the insert. The lock pairs with profile updates and session revocations.
+      const { rows } = await query(`
+        WITH eligible AS MATERIALIZED (
+          SELECT s.token_hash, s.expires_at, a.id AS account_id
+          FROM leaderboard.sessions s JOIN leaderboard.accounts a ON s.account_id = a.id
+          WHERE s.token_hash IN ($2, $3) AND s.expires_at > clock_timestamp()
+            AND s.created_at < $4 AND a.opted_in_at < $4
+          ORDER BY s.token_hash FOR SHARE OF s, a
+        )
+        INSERT INTO leaderboard.matches (id, winner_id, loser_id, winner_skin, loser_skin, completed_at)
+        SELECT $1, w.account_id, l.account_id, $5, $6, $7
+        FROM eligible w CROSS JOIN eligible l
+        WHERE w.token_hash = $2 AND l.token_hash = $3 AND w.account_id <> l.account_id
+          AND least(w.expires_at, l.expires_at) > clock_timestamp()
+        ON CONFLICT (id) DO NOTHING RETURNING id`,
+      [id, winner.session, loser.session, new Date(startedAt), winner.skin, loser.skin, new Date(completedAt)]);
+      return rows.length === 1;
+    },
+    async prune() {
+      await query(`WITH expired AS (
+          SELECT token_hash FROM leaderboard.sessions WHERE expires_at <= statement_timestamp()
+          ORDER BY expires_at LIMIT 200
+        ), removed AS (
+          DELETE FROM leaderboard.sessions WHERE token_hash IN (SELECT token_hash FROM expired)
+        )
+        DELETE FROM leaderboard.login_attempts WHERE state_hash IN (
+          SELECT state_hash FROM leaderboard.login_attempts WHERE expires_at <= statement_timestamp()
+          ORDER BY expires_at LIMIT 400
+        )`);
+    },
+  };
+}
