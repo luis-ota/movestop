@@ -16,7 +16,7 @@ export function renderSettings(screen: HTMLElement, save: SaveData, controls: Co
     <h1 id="settings-title" tabindex="-1">Controls</h1>
     <p>Saved on this device. Select a binding, then press a key or button. Escape cancels. Conflicting bindings swap automatically.</p>
     <label class="settings-motion"><input type="checkbox" data-settings-motion> Reduce motion</label>
-    <p>System reduced-motion preferences also apply. Escape is reserved for navigation and M for mute. Browser shortcuts may not be available as bindings.</p>
+    <p>System reduced-motion preferences also apply. Tab and Escape are reserved for navigation, and M for mute. Browser shortcuts may not be available as bindings.</p>
     <fieldset><legend>Keyboard</legend><div data-keys></div></fieldset>
     <fieldset><legend>Mouse</legend><p>Default: left fires, right slashes, middle parries. Mouse 4 and 5 may be reserved by your browser.</p><div data-mouse></div></fieldset>
     <fieldset><legend>Controller</legend><p>Connect a controller and press a button to make it visible to your browser. Controller menu navigation is not supported.</p>
@@ -73,6 +73,7 @@ export function renderSettings(screen: HTMLElement, save: SaveData, controls: Co
   }
   const onKey = (e: KeyboardEvent) => {
     if (!capture) { if (e.code === 'Escape' && onBack) { e.preventDefault(); e.stopImmediatePropagation(); onBack(); } return; }
+    if (e.code === 'Tab') { finish('Capture cancelled.'); return; }
     e.preventDefault(); e.stopImmediatePropagation();
     if (e.code === 'Escape') { finish('Capture cancelled.'); return; }
     if (capture.kind !== 'key') return;

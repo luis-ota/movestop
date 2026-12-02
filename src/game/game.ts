@@ -17,6 +17,7 @@ import {
   type Spawn,
 } from './levels';
 import { buildSandboxLevel } from './sandbox';
+import { arenaCollider, omitArenaCover } from './arena-colliders';
 import {
   FLOOR_GLYPHS,
   createSpawnRandom,
@@ -1859,14 +1860,7 @@ export class Game {
         const z = r - this.halfH;
         this.floorCellList.push({ row: r, col: c, x, z });
         if (ch === '#') {
-          this.colliders.push({
-            minX: x - 0.5,
-            maxX: x + 0.5,
-            minZ: z - 0.5,
-            maxZ: z + 0.5,
-            active: true,
-            kind: 'wall',
-          });
+          this.colliders.push(arenaCollider('wall', x, z));
         } else if (ch === 'x') {
           crateCells.push({ row: r, col: c });
         } else if (ch === 'b') {
@@ -1895,7 +1889,7 @@ export class Game {
     const spawnCell = playerSpawn ?? { row: Math.floor(rows / 2), col: Math.floor(cols / 2) };
     const spawnX = spawnCell.col - this.halfW;
     const spawnZ = spawnCell.row - this.halfH;
-    const nearCamera = (x: number, z: number): boolean => z > spawnZ + 2 && Math.abs(x - spawnX) < 9;
+    const nearCamera = (x: number, z: number): boolean => omitArenaCover(x, z, spawnX, spawnZ);
 
     // cover: crates are hand-built boxes, not walls
     const tex = getTextures(this.loadout.theme);
@@ -1916,14 +1910,7 @@ export class Game {
       crate.castShadow = true;
       crate.receiveShadow = true;
       this.gameGroup.add(crate);
-      this.colliders.push({
-        minX: x - 0.43,
-        maxX: x + 0.43,
-        minZ: z - 0.43,
-        maxZ: z + 0.43,
-        active: true,
-        kind: 'crate',
-      });
+      this.colliders.push(arenaCollider('crate', x, z));
     }
 
     // powder kegs
@@ -1991,14 +1978,7 @@ export class Game {
     group.add(body, band1, band2, cap);
     group.position.set(x, 0, z);
     this.gameGroup.add(group);
-    const collider: Collider = {
-      minX: x - 0.37,
-      maxX: x + 0.37,
-      minZ: z - 0.37,
-      maxZ: z + 0.37,
-      active: true,
-      kind: 'barrel',
-    };
+    const collider: Collider = arenaCollider('barrel', x, z);
     const barrel: Barrel = { x, z, mesh: group, alive: true, fuse: -1, collider };
     collider.barrel = barrel;
     this.barrels.push(barrel);
@@ -2019,14 +1999,7 @@ export class Game {
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     this.gameGroup.add(mesh);
-    const collider: Collider = {
-      minX: x - 0.44,
-      maxX: x + 0.44,
-      minZ: z - 0.44,
-      maxZ: z + 0.44,
-      active: true,
-      kind: 'rock',
-    };
+    const collider: Collider = arenaCollider('rock', x, z);
     const rock: DestructibleRock = { x, z, mesh, hp: maxHp, maxHp, collider };
     collider.rock = rock;
     this.rocks.push(rock);
@@ -3780,13 +3753,9 @@ export class Game {
     boss.avatar.group.position.set(boss.x, 0, boss.z);
     boss.angle = angleLerp(boss.angle, Math.atan2(p.x - boss.x, p.z - boss.z), Math.min(1, dt * 2));
     boss.avatar.group.rotation.y = boss.angle;
-    boss.opening.position.set(boss.x, 0.07, boss.z);
-    boss.opening.visible = boss.recovery > 0;
-    const openingOpacity = this.reduceMotion ? 0.8 : 0.5 + 0.35 * Math.sin(this.realTime * 12);
-    boss.avatar.setVulnerable(boss.recovery > 0, openingOpacity);
     if (boss.recovery > 0) {
       boss.recovery = Math.max(0, boss.recovery - dt);
-      (boss.opening.material as THREE.MeshBasicMaterial).opacity = openingOpacity;
+      this.syncBossOpening(boss);
       return;
     }
     if (boss.windup > 0) {
@@ -3796,6 +3765,7 @@ export class Game {
       boss.destination.visible = boss.attackMark.visible = boss.attackLane.visible = false;
       boss.x = boss.targetX;
       boss.z = boss.targetZ;
+      boss.avatar.group.position.set(boss.x, 0, boss.z);
       Object.assign(boss.collider, { minX: boss.x - 1.2, maxX: boss.x + 1.2, minZ: boss.z - 1.2, maxZ: boss.z + 1.2 });
       if (boss.attack === 'freeze') {
         const guard = evaluateClockmakerFreeze(
@@ -3820,6 +3790,7 @@ export class Game {
       audio.enemyShoot();
       boss.avatar.setCharge(0);
       boss.recovery = CLOCKMAKER.recovery[boss.phase - 1];
+      this.syncBossOpening(boss);
       boss.cooldown = CLOCKMAKER.attackCooldown[this.loadout.difficulty][boss.phase - 1];
       boss.turn++;
       return;
@@ -3861,6 +3832,15 @@ export class Game {
     this.fx.ring(destination.x, destination.z, 0xffb02e, 1.5, 0.6);
   }
 
+  private syncBossOpening(boss: Boss): void {
+    const open = boss.recovery > 0;
+    const opacity = this.reduceMotion ? 0.8 : 0.5 + 0.35 * Math.sin(this.realTime * 12);
+    boss.opening.position.set(boss.x, 0.07, boss.z);
+    boss.opening.visible = open;
+    (boss.opening.material as THREE.MeshBasicMaterial).opacity = opacity;
+    boss.avatar.setVulnerable(open, opacity);
+  }
+
   private damageBoss(): void {
     const boss = this.boss;
     if (!boss || !boss.alive) return;
@@ -3878,8 +3858,7 @@ export class Game {
       boss.phase = nextPhase;
       // End the opening at each hand change so a burst cannot skip a phase.
       boss.recovery = 0;
-      boss.opening.visible = false;
-      boss.avatar.setVulnerable(false, 0);
+      this.syncBossOpening(boss);
       this.fx.shock(boss.x, boss.z, 0xff3b2e, 3.4);
       this.shake = Math.max(this.shake, 0.6);
       audio.spawn();
