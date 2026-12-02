@@ -25,11 +25,25 @@ async function signIn(subject: string, previous: string | null = null) {
   return token;
 }
 
+async function databaseTime() {
+  const { rows } = await owner.query('SELECT clock_timestamp() AS time');
+  return (rows[0].time as Date).getTime();
+}
+
 async function startTime() {
   // Leave room for the eligibility guard in ordinary, non-boundary cases.
   await Bun.sleep(65);
-  const { rows } = await owner.query('SELECT clock_timestamp() AS start');
-  return (rows[0].start as Date).getTime();
+  return databaseTime();
+}
+
+async function match(winner: string, loser: string, startedAt: number, winnerSkin = 'skin-oni'): Promise<RankedMatch> {
+  // Use the same fixture clock for both endpoints. Keep auth cutoffs in SQL.
+  const completedAt = await databaseTime();
+  assert.ok(completedAt >= startedAt, 'A fixture match cannot complete before it starts');
+  return {
+    id: randomUUID(), startedAt, completedAt,
+    winner: { session: winner, skin: winnerSkin }, loser: { session: loser, skin: 'skin-kitsune' },
+  };
 }
 
 try {
@@ -65,25 +79,21 @@ try {
   assert.equal(await store.profile(betaOld), null);
   assert.equal(await store.saveProfile(alpha, 'Alpha'), true);
   const early = await startTime();
-  const match = (winner: string, loser: string, startedAt: number, winnerSkin = 'skin-oni'): RankedMatch => ({
-    id: randomUUID(), startedAt, completedAt: Math.max(Date.now(), startedAt),
-    winner: { session: winner, skin: winnerSkin }, loser: { session: loser, skin: 'skin-kitsune' },
-  });
-  assert.equal(await store.record(match(alpha, beta, early)), false); // signed in but not opted in
+  assert.equal(await store.record(await match(alpha, beta, early)), false); // signed in but not opted in
   await Bun.sleep(3);
   assert.equal(await store.saveProfile(beta, 'Beta'), true);
-  assert.equal(await store.record(match(alpha, beta, early)), false); // opted in too late
+  assert.equal(await store.record(await match(alpha, beta, early)), false); // opted in too late
   const started = await startTime();
-  assert.equal(await store.record(match(alpha, betaOld, started)), false); // replaced session
+  assert.equal(await store.record(await match(alpha, betaOld, started)), false); // replaced session
   const alphaOtherSession = session();
   await store.createSession({ issuer, subject: 'dummy-alpha' }, alphaOtherSession, null);
   assert.deepEqual(await store.profile(alphaOtherSession), { nickname: 'Alpha' });
-  assert.equal(await store.record(match(alpha, alphaOtherSession, await startTime())), false); // same account, different sessions
+  assert.equal(await store.record(await match(alpha, alphaOtherSession, await startTime())), false); // same account, different sessions
 
-  const first = match(alpha, beta, started);
+  const first = await match(alpha, beta, started);
   assert.deepEqual((await Promise.all([store.record(first), store.record(first)])).sort(), [false, true]);
-  const rematch = match(alpha, beta, await startTime(), 'skin-ronin');
-  rematch.completedAt = first.completedAt + 1;
+  const rematch = await match(alpha, beta, await startTime(), 'skin-ronin');
+  assert.ok(rematch.startedAt > first.completedAt, 'The rematch starts after the first match completes');
   assert.equal(await store.record(rematch), true);
   assert.deepEqual(await store.top(), [
     { nickname: 'Alpha', wins: 2, matches: 2, skin: 'skin-ronin' },
@@ -102,7 +112,7 @@ try {
   }
 
   const beforeRemoving = await startTime();
-  const completedBeforeOptOut = match(alpha, beta, beforeRemoving);
+  const completedBeforeOptOut = await match(alpha, beta, beforeRemoving);
   await Bun.sleep(65);
   assert.equal(await store.saveProfile(beta, null), true);
   assert.deepEqual(await store.profile(beta), { nickname: null });
@@ -111,29 +121,29 @@ try {
   assert.equal((await store.top()).length, 1); // delayed write may not republish the opted-out player
   await Bun.sleep(3);
   assert.equal(await store.saveProfile(beta, 'Beta again'), true);
-  assert.equal(await store.record(match(alpha, beta, beforeRemoving)), false); // opt-out occurred mid-match
+  assert.equal(await store.record(await match(alpha, beta, beforeRemoving)), false); // opt-out occurred mid-match
   assert.equal((await store.top())[1].nickname, 'Beta again');
   const beforeEditing = await startTime();
   assert.equal(await store.saveProfile(beta, 'Beta renamed'), true);
-  assert.equal(await store.record(match(alpha, beta, beforeEditing)), true); // nickname edits preserve consent
+  assert.equal(await store.record(await match(alpha, beta, beforeEditing)), true); // nickname edits preserve consent
 
-  const completedBeforeSignOut = match(alpha, beta, await startTime());
+  const completedBeforeSignOut = await match(alpha, beta, await startTime());
   await Bun.sleep(65);
   await store.revokeSession(beta);
   assert.equal(await store.profile(beta), null);
   assert.equal(await store.record(completedBeforeSignOut), true);
-  assert.equal(await store.record(match(alpha, beta, await startTime())), false);
+  assert.equal(await store.record(await match(alpha, beta, await startTime())), false);
   await owner.query("UPDATE leaderboard.sessions SET expires_at = clock_timestamp() - interval '1 second' WHERE token_hash = $1", [alpha]);
   assert.equal(await store.profile(alpha), null);
   assert.equal(await store.saveProfile(alpha, 'Rejected'), false);
-  assert.equal(await store.record(match(alpha, alphaOtherSession, await startTime())), false);
+  assert.equal(await store.record(await match(alpha, alphaOtherSession, await startTime())), false);
 
   // Build a tied field larger than the public limit. Compare ordering to a
   // fixture-only owner query (UUID must never appear in the public response).
   for (let index = 0; index < 12; index++) {
     const player = await signIn(`dummy-tied-${index}`);
     assert.equal(await store.saveProfile(player, `Tied ${index}`), true);
-    assert.equal(await store.record(match(player, alphaOtherSession, await startTime())), true);
+    assert.equal(await store.record(await match(player, alphaOtherSession, await startTime())), true);
   }
   const tied = (await owner.query("SELECT nickname FROM leaderboard.accounts WHERE nickname LIKE 'Tied %' ORDER BY id")).rows;
   const board = await store.top();
@@ -154,7 +164,7 @@ try {
   const opponent = await signIn('dummy-boundary-opponent');
   await store.saveProfile(boundary, 'Boundary');
   await store.saveProfile(opponent, 'Boundary opponent');
-  const window = match(boundary, opponent, await startTime());
+  const window = await match(boundary, opponent, await startTime());
   const completion = new Date(window.completedAt);
   const cutoffs = [
     { offset: '-1 microsecond', ranked: false },
