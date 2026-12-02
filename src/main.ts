@@ -130,7 +130,7 @@ function syncFullscreenButton(): void {
   const doc = document as Document & { webkitFullscreenElement?: Element | null };
   const full = Boolean(doc.fullscreenElement || doc.webkitFullscreenElement);
   document.querySelectorAll<HTMLElement>('[data-touch="fullscreen"]').forEach((button) => {
-    button.setAttribute('aria-label', full ? 'Sair da tela cheia' : 'Tela cheia');
+    button.setAttribute('aria-label', full ? 'Exit fullscreen' : 'Fullscreen');
     button.classList.toggle('is-full', full);
   });
 }

@@ -296,7 +296,7 @@ export class UI {
       <div class="screen" data-screen="roster"></div>
       <div class="screen shop-screen" data-screen="shop"></div>
       <div class="screen briefing" data-screen="briefing"></div>
-      <div class="screen hud-screen" data-screen="hud"></div>
+      <div class="screen hud-screen" data-screen="hud" tabindex="-1" role="region" aria-label="Campaign HUD"></div>
       <div class="screen overlay-screen" data-screen="pause"></div>
       <div class="screen overlay-screen" data-screen="death"></div>
       <div class="screen overlay-screen" data-screen="win"></div>
@@ -316,13 +316,13 @@ export class UI {
           <span class="aim-hint">Drag to aim</span>
         </div>
         <div class="touch-actions">
+          <button class="touch-btn t-fullscreen" type="button" data-touch="fullscreen" aria-label="Fullscreen">${ICONS.fullscreen}</button>
           <button class="touch-fire-mode" type="button" aria-pressed="${this.dragToFire}">Drag fire: ${this.dragToFire ? 'on' : 'off'}</button>
-          <button class="touch-btn t-fire cooldown-unknown" data-touch="fire" aria-label="Fire, Unavailable"><span>Fire</span><span class="touch-ammo">0 ammo</span><span class="touch-cooldown">Unavailable</span></button>
-          <button class="touch-btn t-dash" data-touch="dash" aria-label="Dash"><span>Dash</span><span class="touch-cooldown"></span></button>
-          <button class="touch-btn t-iai" data-touch="special" aria-label="Iai">Iai</button>
-          <button class="touch-btn t-slash cooldown-unknown" data-touch="slash" aria-label="Slash, Unavailable"><span>Slash</span><span class="touch-cooldown">Unavailable</span></button>
-          <button class="touch-btn t-parry" data-touch="parry" aria-label="Parry"><span>Parry</span><span class="touch-cooldown"></span></button>
-          <button class="touch-btn t-fullscreen" data-touch="fullscreen" aria-label="Tela cheia">${ICONS.fullscreen}</button>
+          <button class="touch-btn t-iai" type="button" data-touch="special" aria-label="Iai">Iai</button>
+          <button class="touch-btn t-dash" type="button" data-touch="dash" aria-label="Dash"><span>Dash</span><span class="touch-cooldown"></span></button>
+          <button class="touch-btn t-fire cooldown-unknown" type="button" data-touch="fire" aria-label="Fire, Unavailable"><span>Fire</span><span class="touch-ammo">0 ammo</span><span class="touch-cooldown">Unavailable</span></button>
+          <button class="touch-btn t-parry" type="button" data-touch="parry" aria-label="Parry"><span>Parry</span><span class="touch-cooldown"></span></button>
+          <button class="touch-btn t-slash cooldown-unknown" type="button" data-touch="slash" aria-label="Slash, Unavailable"><span>Slash</span><span class="touch-cooldown">Unavailable</span></button>
         </div>
       </div>
       <div class="desktop-note" id="desktop-note">
@@ -705,6 +705,7 @@ export class UI {
         else if (action === 'fire') this.touchFireSources.set('button', true);
       };
       btn.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
         if (action === 'fire' && this.touchFireId !== -1) return;
         e.preventDefault();
         e.stopPropagation();
@@ -717,6 +718,14 @@ export class UI {
           /* haptics are a bonus, never a requirement */
         }
         fire();
+      });
+      btn.addEventListener('click', (e) => {
+        // Pointer actions already ran on pointerdown. Native keyboard and
+        // accessibility clicks have no pointer click count.
+        if (e.detail !== 0) return;
+        if (action === 'fire' && this.touchFireId !== -1) return;
+        fire();
+        if (action === 'fire') this.touchFireSources.set('button', false);
       });
       const release = (e: PointerEvent) => {
         if (action === 'fire') {
@@ -1146,8 +1155,8 @@ export class UI {
         <div class="hud-right">
           <div class="hud-stat"><span class="k">Tempo</span><span class="v js-time">00:00</span></div>
           <div class="hud-stat"><span class="k">Fragmentos</span><span class="v gold js-frag">0/3</span></div>
-          ${iconButton('pause', ICONS.pause, 'Pausar')}
-          ${iconButton('mute', ICONS.sound, 'Som')}
+          ${iconButton('pause', ICONS.pause, 'Pause')}
+          ${iconButton('mute', this.getSave().muted ? ICONS.mute : ICONS.sound, this.getSave().muted ? 'Unmute' : 'Mute')}
         </div>
       </div>
       <div class="hud-bottom">
@@ -1204,7 +1213,9 @@ export class UI {
 
   showHUD(): void {
     if (!this.hudBuilt) this.buildHud();
+    const returningFromPause = this.screen('pause').contains(document.activeElement);
     this.activate('hud');
+    if (returningFromPause) this.screen('hud').focus({ preventScroll: true });
     this.clearTouchHud();
     this.lastHudKey = '';
   }
@@ -1363,6 +1374,7 @@ export class UI {
   }
 
   showPause(): void {
+    const fromHudControl = this.screen('hud').contains(document.activeElement) && document.activeElement !== this.screen('hud');
     const level = this.currentLevelId ? LEVELS.find((l) => l.id === this.currentLevelId) : null;
     const save = this.getSave();
     const difficulty = getDifficulty(save.difficulty);
@@ -1372,7 +1384,7 @@ export class UI {
       <h2>Pausa.</h2>
       <p>O tempo está do seu lado. Ele também espera.</p>
       <div class="pause-actions">
-        <button class="btn lg wide" data-action="resume">Continuar</button>
+        <button class="btn lg wide" data-action="resume">Resume</button>
         <div class="row"><button class="btn ghost" data-action="restart">Recomeçar</button><button class="btn ghost" data-action="quit">Sair</button></div>
         <button class="btn ghost sm wide" data-action="mute">${save.muted ? 'Som desligado' : 'Som ligado'}</button>
         <button class="btn ghost sm wide" data-action="economy" aria-pressed="${save.economy}" title="Desenha a 30 quadros por segundo: menos uso de CPU e bateria">${save.economy ? 'Economia de energia ligada · 30 fps' : 'Economia de energia desligada · 60 fps'}</button>
@@ -1380,6 +1392,7 @@ export class UI {
       </div>
     </div>`;
     this.activate('pause');
+    if (fromHudControl) el.querySelector<HTMLElement>('[data-action="resume"]')?.focus();
   }
 
   closeSettings(): void {
@@ -1615,7 +1628,7 @@ export class UI {
     this.root.querySelectorAll('[data-action="mute"]').forEach((el) => {
       const btn = el as HTMLButtonElement;
       btn.innerHTML = muted ? ICONS.mute : ICONS.sound;
-      btn.setAttribute('aria-label', muted ? 'Ativar som' : 'Silenciar');
+      btn.setAttribute('aria-label', muted ? 'Unmute' : 'Mute');
     });
   }
 

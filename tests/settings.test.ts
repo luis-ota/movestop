@@ -30,6 +30,13 @@ describe('accessibility settings normalization', () => {
     expect(normalizeSettings({ keys: { ...DEFAULT_KEYS, slash: 'KeyM' } }).keys.slash).toBe('KeyF');
   });
 
+  test('reserves Tab for focus navigation and recovers persisted Tab bindings', () => {
+    expect(KEY_OPTIONS).not.toContain('Tab');
+    const keys = normalizeSettings({ keys: { ...DEFAULT_KEYS, shoot: 'Tab', slash: 'KeyZ' } }).keys;
+    expect(keys.shoot).toBe('Space');
+    expect(keys.slash).toBe('KeyZ');
+  });
+
   test('maps new keys and suppresses old bindings without disabling default aliases', () => {
     const keys = { ...DEFAULT_KEYS, up: 'KeyZ' };
     expect(mappedKey('KeyZ', keys)).toBe('KeyW');
