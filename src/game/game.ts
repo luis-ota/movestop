@@ -3753,13 +3753,9 @@ export class Game {
     boss.avatar.group.position.set(boss.x, 0, boss.z);
     boss.angle = angleLerp(boss.angle, Math.atan2(p.x - boss.x, p.z - boss.z), Math.min(1, dt * 2));
     boss.avatar.group.rotation.y = boss.angle;
-    boss.opening.position.set(boss.x, 0.07, boss.z);
-    boss.opening.visible = boss.recovery > 0;
-    const openingOpacity = this.reduceMotion ? 0.8 : 0.5 + 0.35 * Math.sin(this.realTime * 12);
-    boss.avatar.setVulnerable(boss.recovery > 0, openingOpacity);
     if (boss.recovery > 0) {
       boss.recovery = Math.max(0, boss.recovery - dt);
-      (boss.opening.material as THREE.MeshBasicMaterial).opacity = openingOpacity;
+      this.syncBossOpening(boss);
       return;
     }
     if (boss.windup > 0) {
@@ -3769,6 +3765,7 @@ export class Game {
       boss.destination.visible = boss.attackMark.visible = boss.attackLane.visible = false;
       boss.x = boss.targetX;
       boss.z = boss.targetZ;
+      boss.avatar.group.position.set(boss.x, 0, boss.z);
       Object.assign(boss.collider, { minX: boss.x - 1.2, maxX: boss.x + 1.2, minZ: boss.z - 1.2, maxZ: boss.z + 1.2 });
       if (boss.attack === 'freeze') {
         const guard = evaluateClockmakerFreeze(
@@ -3793,6 +3790,7 @@ export class Game {
       audio.enemyShoot();
       boss.avatar.setCharge(0);
       boss.recovery = CLOCKMAKER.recovery[boss.phase - 1];
+      this.syncBossOpening(boss);
       boss.cooldown = CLOCKMAKER.attackCooldown[this.loadout.difficulty][boss.phase - 1];
       boss.turn++;
       return;
@@ -3834,6 +3832,15 @@ export class Game {
     this.fx.ring(destination.x, destination.z, 0xffb02e, 1.5, 0.6);
   }
 
+  private syncBossOpening(boss: Boss): void {
+    const open = boss.recovery > 0;
+    const opacity = this.reduceMotion ? 0.8 : 0.5 + 0.35 * Math.sin(this.realTime * 12);
+    boss.opening.position.set(boss.x, 0.07, boss.z);
+    boss.opening.visible = open;
+    (boss.opening.material as THREE.MeshBasicMaterial).opacity = opacity;
+    boss.avatar.setVulnerable(open, opacity);
+  }
+
   private damageBoss(): void {
     const boss = this.boss;
     if (!boss || !boss.alive) return;
@@ -3851,8 +3858,7 @@ export class Game {
       boss.phase = nextPhase;
       // End the opening at each hand change so a burst cannot skip a phase.
       boss.recovery = 0;
-      boss.opening.visible = false;
-      boss.avatar.setVulnerable(false, 0);
+      this.syncBossOpening(boss);
       this.fx.shock(boss.x, boss.z, 0xff3b2e, 3.4);
       this.shake = Math.max(this.shake, 0.6);
       audio.spawn();
