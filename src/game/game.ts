@@ -160,6 +160,8 @@ export interface GameEvents {
   onWin: (result: GameResult) => void;
   onDeath: (result: GameResult) => void;
   onPlayerHit: () => void;
+  /** Optional observer of the actual lethal campaign damage transition. */
+  onPlayerDefeated?: (source: 'enemy-projectile' | 'other') => void;
   onSpecial: () => void;
 }
 
@@ -3555,7 +3557,7 @@ export class Game {
             const px = x0 + dx * t;
             const pz = z0 + dz * t;
             if (Math.hypot(px - p.x, pz - p.z) < 0.34) {
-              if (p.invuln <= 0 && !this.tryParryBullet(b, px, pz)) this.hitPlayer();
+              if (p.invuln <= 0 && !this.tryParryBullet(b, px, pz)) this.hitPlayer('enemy-projectile');
               this.removeBullet(b);
               hitSomething = true;
             }
@@ -3661,7 +3663,7 @@ export class Game {
     e.laser = null;
   }
 
-  private hitPlayer(): void {
+  private hitPlayer(source: 'enemy-projectile' | 'other' = 'other'): void {
     const p = this.player;
     if (!p || this.state !== 'playing' || p.invuln > 0) return;
     this.events.onPlayerHit();
@@ -3692,6 +3694,7 @@ export class Game {
     audio.lose();
     this.clearEnemyBulletsNear(p.x, p.z, 8);
     this.emitHud();
+    this.events.onPlayerDefeated?.(source);
   }
 
   private clearEnemyBulletsNear(x: number, z: number, r: number): void {

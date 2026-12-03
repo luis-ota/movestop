@@ -6,6 +6,7 @@ import { campaignStars } from '../src/game/campaign-rules';
 import { LEVELS } from '../src/game/levels';
 import { NavGrid } from '../src/game/navigation';
 import { COMPLETION_TRACE_CAP, completionIntent } from '../tests/support/level-one-completion';
+import type { BrowserDefeatObservation } from '../tests/support/level-one-death';
 import { COMBAT_SEED, TRACE_CAP, TRACE_DT, TRACE_SPAWN_SEED, type TraceSample } from '../tests/support/level-one-trace';
 
 // TS-private Game members read through this adapter are fixture-only; no live
@@ -34,8 +35,11 @@ function runComparisonTrace(request: BrowserTraceRequest) {
   const canvas = document.createElement('canvas');
   document.body.append(canvas);
   const noop = () => {};
+  let tick = 0;
+  const defeats: BrowserDefeatObservation[] = [];
   const game = new Game(canvas, {
     onHud: noop, onLevelReady: noop, onWave: noop, onWin: noop, onDeath: noop, onPlayerHit: noop, onSpecial: noop,
+    onPlayerDefeated: source => defeats.push({ tick, source }),
   }, { skin: findSkin(DEFAULT_SKIN), theme: findTheme(DEFAULT_THEME), trail: findTrail(DEFAULT_TRAIL),
     upgrades: [], difficulty: LEVEL_ONE_EXPERIMENT.difficulty }, combat.next);
   const probe = game as unknown as GameProbe;
@@ -63,6 +67,7 @@ function runComparisonTrace(request: BrowserTraceRequest) {
     for (let i = 0; i < count; i++) {
       const input = 'inputs' in request ? request.inputs[i] : completionIntent(samples[i], probe.colliders, authorNav!);
       captured.push(input);
+      tick = i + 1;
       game.setTouchMove(input.moveX, input.moveZ);
       game.setTouchAim(input.aimX, input.aimZ);
       game.setTouchFire(input.fire);
@@ -72,7 +77,7 @@ function runComparisonTrace(request: BrowserTraceRequest) {
       if (state.outcome) break;
     }
     const last = samples.at(-1)!;
-    return { samples, inputs: captured, stars: last.outcome === 'clear' ? campaignStars(last.worldSeconds, LEVELS[0].par) : null };
+    return { samples, inputs: captured, defeats, stars: last.outcome === 'clear' ? campaignStars(last.worldSeconds, LEVELS[0].par) : null };
   } finally {
     game.dispose();
     canvas.remove();
