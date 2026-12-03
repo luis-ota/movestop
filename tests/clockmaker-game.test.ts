@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import * as THREE from 'three';
 import { Game } from '../src/game/game';
 import { BossAvatar } from '../src/game/voxel';
-import { CLOCKMAKER } from '../src/game/clockmaker';
+import { CLOCKMAKER, clockmakerAttack, clockmakerTempo, clockmakerWindup } from '../src/game/clockmaker';
 import { DIFFICULTY_ORDER, bossHpFor } from '../src/game/difficulty';
 import { LEVELS } from '../src/game/levels';
 
@@ -32,6 +32,7 @@ function encounter() {
     destination: { visible: true }, attackLane: { visible: true },
     opening: { position: new THREE.Vector3(), visible: false, material: { opacity: 0 } },
     avatar, collider: { active: true, kind: 'boss' }, marks: new THREE.Group(), turn: 0,
+    beamLanes: [], windupMax: 1, beams: [], pendingWave: null, flash: 0,
   };
   const player: any = {
     x: 0, z: 0, angle: 0, aimX: 0, aimZ: 5, parryRadius: 1.9, parryTime: 0.2,
@@ -45,7 +46,7 @@ function encounter() {
     difficulty: { parryWindow: 0.2, parryRecovery: 0.4 }, loadout: { difficulty: 'normal', skin: { id: 'skin-test', accent: 1 }, trail: { color: 1 } },
     colliders: [boss.collider], bullets: [], hazards: [], enemies: [], rocks: [], barrels: [],
     gameGroup: new THREE.Group(), fx: new Proxy({}, { get: () => noop }),
-    events: { onSpecial: noop }, emitHud: noop, getMoveVector: () => ({ x: 0, z: 1 }),
+    events: { onSpecial: noop, onPlayerHit: noop, onDeflect: noop }, emitHud: noop, getMoveVector: () => ({ x: 0, z: 1 }),
     movePlayer: (p: any, dx: number, dz: number) => { p.x += dx; p.z += dz; },
     spawnBullet: noop, completeLevel: noop,
   });
@@ -202,7 +203,7 @@ describe('Clockmaker production integration', () => {
 describe('Clockmaker sandbox encounter', () => {
   test.each(DIFFICULTY_ORDER)('%s plays all three clock and warning patterns from a real spawn', (difficulty) => withCanvasStub(() => {
     const { game, player } = encounter();
-    Object.assign(game, { boss: null, colliders: [], sandbox: {}, level: {}, halfW: 20, halfH: 20 });
+    Object.assign(game, { boss: null, colliders: [], sandbox: { invulnerable: true }, level: {}, halfW: 20, halfH: 20 });
     game.loadout.difficulty = difficulty;
     delete game.spawnBullet;
     delete game.completeLevel;
@@ -225,61 +226,63 @@ describe('Clockmaker sandbox encounter', () => {
       expect(boss.phase).toBe(phase);
       expect(boss.opening.visible).toBe(false);
     };
+    const patterns = { 1: ['beam'], 2: ['beam', 'rain', 'hours'], 3: ['hours', 'beam', 'rain', 'freeze'] } as const;
     for (const phase of [1, 2, 3] as const) {
       const world = phase === 1 ? 1 : 0;
-      if (phase !== 3) {
+      if (phase !== 3 && boss.windup === 0 && boss.cooldown > 0.2) {
+        // off his own clock he still advances (at minPace of real time): he never stalls
         const cooldown = boss.cooldown;
-        for (let i = 0; i < 360; i++) tick(1 - world);
-        expect(boss.cooldown).toBe(cooldown);
+        for (let i = 0; i < 12; i++) tick(1 - world);
+        expect(boss.cooldown).toBeLessThan(cooldown);
+        expect(boss.cooldown).toBeGreaterThan(cooldown - 12 * dt * 0.5);
       }
       const seen = new Set<string>();
-      for (let i = 0; i < phase; i++) {
+      for (let i = 0; i < patterns[phase].length; i++) {
         until(world, () => boss.windup > 0);
         const previous = [boss.x, boss.z];
         const mark = boss.destination.position.clone();
-        const shots = game.bullets.length;
         expect(boss.destination.visible).toBe(true);
         expect(boss.opening.visible).toBe(false);
         const guardedHp = boss.hp;
         game.damageBoss();
         expect(boss.hp).toBe(guardedHp);
+        const lasers = boss.attack === 'beam' || boss.attack === 'hours';
         expect(boss.attackMark.visible).toBe(boss.attack === 'freeze');
-        expect(boss.attackLane.visible).toBe(boss.attack !== 'freeze');
-        if (boss.attack !== 'freeze') {
-          expect(boss.fanLanes.filter((lane: THREE.Mesh) => lane.parent!.visible)).toHaveLength(CLOCKMAKER.fanCount[phase - 1]);
-        }
-        const mines = game.hazards.filter((hazard: any) => hazard.bossOwner === boss);
-        expect(mines).toHaveLength(boss.attack === 'mines' ? 3 : 0);
-        expect(mines.every((mine: any) => mine.active && mine.mesh.parent === game.gameGroup && mine.ring.visible && mine.age < mine.duration)).toBe(true);
+        expect(boss.attackLane.visible).toBe(lasers);
+        const lanes = boss.beamLanes.filter((lane: THREE.Mesh) => lane.parent!.visible).length;
+        expect(lanes).toBe(boss.attack === 'beam' ? CLOCKMAKER.beamCount[phase - 1] : boss.attack === 'hours' ? 24 : 0);
+        const rain = game.hazards.filter((hazard: any) => hazard.bossOwner === boss && hazard.active && hazard.kind === 'skyarrow');
+        expect(rain).toHaveLength(boss.attack === 'rain' ? CLOCKMAKER.rainCount[phase - 1] : 0);
+        expect(game.bullets).toHaveLength(0); // no projectiles: lasers hit at once
         const windup = boss.windup;
         tick(phase === 3 ? 1 : world);
         expect(boss.windup).toBeLessThan(windup);
         expect([boss.x, boss.z]).toEqual(previous);
-        expect(game.bullets).toHaveLength(shots);
         until(world, () => boss.recovery > 0);
         expect([boss.x, boss.z]).toEqual([mark.x, mark.z]);
         expect(boss.avatar.group.position.toArray()).toEqual([mark.x, 0, mark.z]);
         expect(boss.opening.position.toArray()).toEqual(mark.toArray());
-        expect(boss.destination.visible || boss.attackLane.visible || boss.attackMark.visible).toBe(false);
+        expect(boss.destination.visible || boss.attackMark.visible).toBe(false);
         expect(boss.opening.visible).toBe(true);
         expect(boss.avatar.vulnerabilityAura.visible).toBe(true);
-        expect(boss.cooldown).toBe(CLOCKMAKER.attackCooldown[difficulty][phase - 1]);
-        expect(game.bullets).toHaveLength(shots + (boss.attack === 'freeze' ? 0 : CLOCKMAKER.fanCount[phase - 1]));
+        // faster as he loses health
+        expect(boss.cooldown).toBeCloseTo(CLOCKMAKER.attackCooldown[difficulty][phase - 1] / clockmakerTempo(boss.hp, boss.maxHp));
+        if (lasers) expect(boss.flash).toBeGreaterThan(0);
+        expect(game.bullets).toHaveLength(0);
         seen.add(boss.attack);
-        // Leave the warning area; mines should still be live at release, then detonate on their clock.
-        if (mines.length) {
-          expect(mines.every((mine: any) => mine.active)).toBe(true);
-          player.x += 4;
-          until(world, () => mines.every((mine: any) => !mine.active));
-          player.x -= 4;
+        // the half-hour wave fires on his clock, then every laser goes dark
+        if (boss.attack === 'hours') {
+          until(world, () => boss.pendingWave === null);
+          until(world, () => !boss.attackLane.visible);
         }
-        if (i < phase - 1) {
+        if (boss.attack === 'rain') until(world, () => rain.every((arrow: any) => !arrow.active));
+        if (i < patterns[phase].length - 1) {
           until(world, () => boss.recovery === 0);
           expect(boss.opening.visible).toBe(false);
           expect(boss.avatar.vulnerabilityAura.visible).toBe(false);
         }
       }
-      expect(seen).toEqual(new Set(['fan', ...(phase >= 2 ? ['mines'] : []), ...(phase === 3 ? ['freeze'] : [])]));
+      expect(seen).toEqual(new Set(patterns[phase]));
       if (phase < 3) advance(phase + 1);
     }
     const openHp = boss.hp;
@@ -298,7 +301,7 @@ describe('Clockmaker sandbox encounter', () => {
 function frameEncounter() {
   const { game, player } = encounter();
   Object.assign(game, {
-    boss: null, colliders: [], sandbox: {}, level: {}, halfW: 20, halfH: 20,
+    boss: null, colliders: [], sandbox: { invulnerable: true }, level: {}, halfW: 20, halfH: 20,
     touchAim: { active: true, x: 0, z: -1 }, getMoveVector: () => ({ x: 1, z: 0 }),
     updateCamera: () => {}, coins: [], ammoPickups: [], levelTime: 0, hudTimer: 0, slowmo: 0,
   });
@@ -328,21 +331,24 @@ function frameEncounter() {
 }
 
 describe('Clockmaker campaign frame order', () => {
-  test('release moves the avatar to the marked fan origin after guarded projectile collision', () => withCanvasStub(() => {
+  test('release moves the avatar to the marked origin after guarded projectile collision, then the laser fires from there', () => withCanvasStub(() => {
     const { game, boss, dt, frame, shot, cues, windup, releaseNextFrame } = frameEncounter();
     windup();
     const mark = boss.destination.position.clone();
+    expect(boss.attack).toBe('beam');
     expect(boss.destination.visible).toBe(true);
     expect(boss.attackLane.visible).toBe(true);
     expect(boss.attackLane.position.toArray()).toEqual([mark.x, 0.06, mark.z]);
-    const rayAngles = boss.fanLanes.filter((lane: THREE.Mesh) => lane.parent!.visible)
+    const rayAngles = boss.beamLanes.filter((lane: THREE.Mesh) => lane.parent!.visible)
       .map((lane: THREE.Mesh) => lane.parent!.rotation.y);
-    expect(rayAngles).toHaveLength(3);
+    expect(rayAngles).toHaveLength(CLOCKMAKER.beamCount[0]);
     cues(false);
 
     const oldPosition = shot(boss.x, boss.z);
     const destination = shot(mark.x, mark.z);
     const hp = boss.hp;
+    const player = game.player;
+    player.invuln = 0;
     releaseNextFrame();
     frame();
     // Collision checked the still-guarded old position, not the soon-to-open destination.
@@ -353,18 +359,13 @@ describe('Clockmaker campaign frame order', () => {
     expect(boss.avatar.group.position.toArray()).toEqual([mark.x, 0, mark.z]);
     expect(boss.opening.position.toArray()).toEqual(mark.toArray());
     expect(boss.destination.visible).toBe(false);
-    expect(boss.attackLane.visible).toBe(false);
     cues(true);
-    const fan = game.bullets.filter((bullet: any) => bullet.bossOwner === boss);
-    expect(fan).toHaveLength(rayAngles.length);
-    fan.forEach((bullet: any, index: number) => {
-      const angle = rayAngles[index];
-      expect(bullet.x).toBeCloseTo(mark.x + Math.sin(angle) * CLOCKMAKER.bulletOffset);
-      expect(bullet.z).toBeCloseTo(mark.z + Math.cos(angle) * CLOCKMAKER.bulletOffset);
-      expect(bullet.mesh.position.toArray()).toEqual([bullet.x, 0.55, bullet.z]);
-      expect(Math.atan2(bullet.vx, bullet.vz)).toBeCloseTo(angle);
-      expect(bullet.age).toBe(0); // Shots spawned after this frame's projectile update.
-    });
+    // a laser, not a projectile: it lit up at once and hit the player it was aimed at
+    expect(game.bullets.filter((bullet: any) => bullet.bossOwner === boss)).toHaveLength(0);
+    expect(boss.flash).toBeGreaterThan(0);
+    expect(player.invuln).toBeGreaterThan(0);
+    for (let i = 0; i < 12; i++) frame();
+    expect(boss.attackLane.visible).toBe(false);
   }));
 
   test('a hit on the final vulnerable frame counts, but the ring and aura are gone by the next hit', () => withCanvasStub(() => {
@@ -418,14 +419,16 @@ describe('Clockmaker campaign frame order', () => {
     cues(false);
     expect(boss.avatar.group.position.toArray()).toEqual([landing.x, 0, landing.z]);
     expect(boss.opening.position.toArray()).toEqual(landing.toArray());
-    expect(boss.windup).toBe(CLOCKMAKER.windup[1]);
-    expect(boss.attack).toBe('mines');
+    expect(boss.windup).toBeCloseTo(clockmakerWindup(2, clockmakerTempo(boss.hp, boss.maxHp)));
+    expect(boss.attack).toBe(clockmakerAttack(2, boss.turn));
+    expect(boss.attack).toBe('rain');
     expect(boss.destination.visible).toBe(true);
-    expect(boss.attackLane.visible).toBe(true);
     const nextMark = boss.destination.position;
     expect(nextMark.equals(landing)).toBe(false);
-    expect(boss.attackLane.position.toArray()).toEqual([nextMark.x, 0.06, nextMark.z]);
-    expect(boss.fanLanes.filter((lane: THREE.Mesh) => lane.parent!.visible)).toHaveLength(5);
+    // the rain marks the ground around the player at once
+    const rain = game.hazards.filter((hazard: any) => hazard.bossOwner === boss && hazard.kind === 'skyarrow');
+    expect(rain).toHaveLength(CLOCKMAKER.rainCount[1]);
+    expect(boss.attackLane.visible).toBe(false);
   }));
 });
 

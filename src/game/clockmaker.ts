@@ -3,7 +3,13 @@ import type { Clock } from './levels';
 import { canParryBullet } from './movement';
 
 export type ClockmakerPhase = 1 | 2 | 3;
-export type ClockmakerAttack = 'fan' | 'mines' | 'freeze';
+/**
+ * beam: laser lines aimed at the player, across the whole arena and through walls
+ * hours: twelve radial lasers, then a second wave on the half hours (it funnels)
+ * rain: arrows dropping fast from the sky on marks around the player
+ * freeze: a parryable strike on the player's spot
+ */
+export type ClockmakerAttack = 'beam' | 'hours' | 'rain' | 'freeze';
 export type ClockmakerPerPhase = readonly [number, number, number];
 
 export const CLOCKMAKER = {
@@ -12,13 +18,26 @@ export const CLOCKMAKER = {
     hard: [1.5, 1.1, 0.8], impossible: [1.0, 0.75, 0.5],
   } satisfies Record<Difficulty, ClockmakerPerPhase>,
   windup: [1.05, 1.0, 0.9] as ClockmakerPerPhase,
+  /** however fast he gets, a telegraph never charges shorter than this (reaction time) */
+  minWindup: 0.5,
   recovery: [2.8, 2.5, 2.2] as ClockmakerPerPhase,
-  fanCount: [3, 5, 7] as ClockmakerPerPhase,
   radius: 4,
-  bulletSpeed: 7.6,
-  bulletLife: 4,
-  bulletOffset: 1.25,
-  hitRadius: 0.34,
+  /** lasers aimed at the player, per phase, and the angle between them */
+  beamCount: [1, 3, 5] as ClockmakerPerPhase,
+  beamSpacing: 0.26,
+  /** a laser's full width (m); the player's body is added on top */
+  beamWidth: 1.0,
+  /** the half-hour wave of 'hours' fires this long after the first (boss clock) */
+  hoursDelay: 0.4,
+  /** sky arrows per phase, their radius, spread around the player and fall time (real s) */
+  rainCount: [0, 5, 7] as ClockmakerPerPhase,
+  rainRadius: 1.0,
+  rainSpread: 2.8,
+  rainFuse: 0.85,
+  /** at zero health he attacks this many times faster than at full health */
+  maxTempo: 1.8,
+  /** his clocks never fully stop: at least this share of real time always passes */
+  minPace: 0.35,
 };
 
 export function clockmakerPhase(hp: number, maxHp: number): ClockmakerPhase {
@@ -32,7 +51,7 @@ export function clockmakerClock(phase: ClockmakerPhase): Clock {
 
 export function clockmakerAttack(phase: ClockmakerPhase, turn: number): ClockmakerAttack {
   const patterns: readonly (readonly ClockmakerAttack[])[] = [
-    ['fan'], ['fan', 'mines'], ['fan', 'mines', 'freeze'],
+    ['beam'], ['beam', 'rain', 'hours'], ['hours', 'beam', 'rain', 'freeze'],
   ];
   const choices = patterns[phase - 1];
   return choices[((turn % choices.length) + choices.length) % choices.length];
@@ -59,11 +78,61 @@ export function projectileDt(bossClock: Clock | null, simDt: number, realDt: num
   return bossClock === null ? simDt : clockDt(bossClock, simDt, realDt);
 }
 
-/** Covers the whole flight and the player collision radius, not just its centre line. */
-export function fanCorridors(aim: number, count: number): { angle: number; start: number; length: number; width: number }[] {
-  const start = CLOCKMAKER.bulletOffset - CLOCKMAKER.hitRadius;
-  const length = CLOCKMAKER.bulletSpeed * CLOCKMAKER.bulletLife + CLOCKMAKER.hitRadius * 2;
-  return fanAngles(aim, count).map((angle) => ({ angle, start, length, width: CLOCKMAKER.hitRadius * 2 }));
+/**
+ * His clock with a floor: phase II runs while the player stands still and
+ * phase I while they move, but at least `minPace` of real time always passes,
+ * so a player who never stops (or never moves) cannot stall him forever.
+ */
+export function clockmakerElapsed(phase: ClockmakerPhase, simDt: number, realDt: number): number {
+  return Math.max(clockDt(clockmakerClock(phase), simDt, realDt), realDt * CLOCKMAKER.minPace);
+}
+
+/** Attack speed: 1 at full health, up to `maxTempo` as his health runs out. */
+export function clockmakerTempo(hp: number, maxHp: number): number {
+  const lost = 1 - Math.max(0, Math.min(1, maxHp > 0 ? hp / maxHp : 0));
+  return 1 + (CLOCKMAKER.maxTempo - 1) * lost;
+}
+
+/** Charge time of a telegraph at this tempo, never under the reaction floor. */
+export function clockmakerWindup(phase: ClockmakerPhase, tempo: number): number {
+  return Math.max(CLOCKMAKER.minWindup, CLOCKMAKER.windup[phase - 1] / tempo);
+}
+
+/** Laser lines aimed at the player. */
+export function beamAngles(aim: number, count: number): number[] {
+  return fanAngles(aim, count, CLOCKMAKER.beamSpacing);
+}
+
+/** The twelve hour lines, one through `aim`, and the half-hour wave between them. */
+export function hourWaves(aim: number): [number[], number[]] {
+  const step = Math.PI / 6;
+  const hours = Array.from({ length: 12 }, (_, i) => aim + i * step);
+  return [hours, hours.map((angle) => angle + step / 2)];
+}
+
+/**
+ * A laser from (ox, oz) along `angle` reaches across the whole arena and through
+ * walls: it hits whatever lies ahead of its origin within half its width (plus
+ * the body radius), at any distance.
+ */
+export function beamHits(px: number, pz: number, ox: number, oz: number, angle: number, bodyRadius: number): boolean {
+  const dx = px - ox;
+  const dz = pz - oz;
+  const along = dx * Math.sin(angle) + dz * Math.cos(angle);
+  if (along < 0) return false;
+  const across = Math.abs(dx * Math.cos(angle) - dz * Math.sin(angle));
+  return across <= CLOCKMAKER.beamWidth / 2 + bodyRadius;
+}
+
+/** Sky-arrow marks: one on the player, the rest on a ring around them (turned each attack). */
+export function rainSpots(px: number, pz: number, count: number, turn: number): { x: number; z: number }[] {
+  const spots = count > 0 ? [{ x: px, z: pz }] : [];
+  const ring = count - 1;
+  for (let i = 0; i < ring; i++) {
+    const angle = (i / ring) * Math.PI * 2 + turn * 0.7;
+    spots.push({ x: px + Math.sin(angle) * CLOCKMAKER.rainSpread, z: pz + Math.cos(angle) * CLOCKMAKER.rainSpread });
+  }
+  return spots;
 }
 
 export function belongsToBoss<T>(attack: { bossOwner: T | null }, boss: T): boolean {

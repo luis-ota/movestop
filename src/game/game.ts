@@ -29,7 +29,7 @@ import { frameSlot } from './pacing';
 import { NavGrid } from './navigation';
 import { dodgeDirection } from './dodge';
 import { ACTION_KICK, STOPPED_BELOW, targetTimeScale } from './timeflow';
-import { CLOCKMAKER, clockDt, clockmakerAttack, clockmakerClock, clockmakerPhase, clockmakerPosition, evaluateClockmakerFreeze, fanAngles, fanCorridors, forBossAttacks, projectileDt, type ClockmakerAttack, type ClockmakerPhase } from './clockmaker';
+import { CLOCKMAKER, beamAngles, beamHits, clockDt, clockmakerAttack, clockmakerClock, clockmakerElapsed, clockmakerPhase, clockmakerPosition, clockmakerTempo, clockmakerWindup, evaluateClockmakerFreeze, forBossAttacks, hourWaves, parryClockmakerFreeze, projectileDt, rainSpots, type ClockmakerAttack, type ClockmakerPhase } from './clockmaker';
 import { reducedMotionEnabled } from './settings';
 import { ignoreKeyDown } from './keyboard-context';
 import {
@@ -400,7 +400,16 @@ interface Boss {
   opening: THREE.Mesh;
   attackMark: THREE.Mesh;
   attackLane: THREE.Group;
-  fanLanes: THREE.Mesh[];
+  /** laser lanes on the ground: the first wave, then the half-hour wave of 'hours' */
+  beamLanes: THREE.Mesh[];
+  /** charge time of the current telegraph (the aura fills over it) */
+  windupMax: number;
+  /** lasers locked at the telegraph: the wave fired on release */
+  beams: number[];
+  /** the half-hour wave of 'hours', still to fire on his clock */
+  pendingWave: { angles: number[]; delay: number } | null;
+  /** real seconds the fired lasers stay lit */
+  flash: number;
 }
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
@@ -2119,7 +2128,8 @@ export class Game {
     const opening = ring(1.45, 0x7ff7ef);
     const attackMark = ring(1.5, 0xff3b2e);
     const attackLane = new THREE.Group();
-    const fanLanes = Array.from({ length: 7 }, () => {
+    // 24 lanes: twelve hour lines and twelve half-hour lines at most
+    const beamLanes = Array.from({ length: 24 }, () => {
       const lane = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0xff493b, transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false }));
       lane.rotation.x = -Math.PI / 2;
       const ray = new THREE.Group();
@@ -2144,8 +2154,9 @@ export class Game {
       avatar,
       collider,
       addsSpawned: 0,
-      centerX: x, centerZ: z, turn: 0, attack: 'fan', targetX: x, targetZ: z,
-      aim: 0, recovery: 0, freeze: 0, marks, destination, opening, attackMark, attackLane, fanLanes,
+      centerX: x, centerZ: z, turn: 0, attack: 'beam', targetX: x, targetZ: z,
+      aim: 0, recovery: 0, freeze: 0, marks, destination, opening, attackMark, attackLane, beamLanes,
+      windupMax: 1, beams: [], pendingWave: null, flash: 0,
     };
   }
 
@@ -3905,22 +3916,37 @@ export class Game {
     const boss = this.boss;
     if (!boss || !boss.alive) return;
     const p = this.player!;
-    const elapsed = clockDt(clockmakerClock(boss.phase), simDt, dt);
+    // his clock never fully stops: a player who never stops (or never moves) cannot stall him
+    const elapsed = clockmakerElapsed(boss.phase, simDt, dt);
     boss.freeze = Math.max(0, boss.freeze - dt);
     boss.avatar.animate(dt, this.timeScale);
     boss.avatar.group.position.set(boss.x, 0, boss.z);
     boss.angle = angleLerp(boss.angle, Math.atan2(p.x - boss.x, p.z - boss.z), Math.min(1, dt * 2));
     boss.avatar.group.rotation.y = boss.angle;
+    if (boss.flash > 0) {
+      boss.flash -= dt;
+      if (boss.flash <= 0) this.hideBossLanes(boss, boss.pendingWave === null);
+    }
+    // the half-hour wave of 'hours' keeps its own fuse, even during his opening
+    if (boss.pendingWave) {
+      boss.pendingWave.delay -= elapsed;
+      if (boss.pendingWave.delay <= 0) {
+        const wave = boss.pendingWave.angles;
+        boss.pendingWave = null;
+        this.fireBossBeams(boss, wave, 12);
+      }
+    }
     if (boss.recovery > 0) {
       boss.recovery = Math.max(0, boss.recovery - dt);
       this.syncBossOpening(boss);
       return;
     }
+    const tempo = clockmakerTempo(boss.hp, boss.maxHp);
     if (boss.windup > 0) {
       boss.windup -= elapsed;
-      boss.avatar.setCharge(clamp(1 - boss.windup / CLOCKMAKER.windup[boss.phase - 1], 0, 1));
+      boss.avatar.setCharge(clamp(1 - boss.windup / boss.windupMax, 0, 1));
       if (boss.windup > 0) return;
-      boss.destination.visible = boss.attackMark.visible = boss.attackLane.visible = false;
+      boss.destination.visible = boss.attackMark.visible = false;
       boss.x = boss.targetX;
       boss.z = boss.targetZ;
       boss.avatar.group.position.set(boss.x, 0, boss.z);
@@ -3939,17 +3965,16 @@ export class Game {
           this.shake = Math.max(this.shake, 0.14);
           this.emitHud();
         } else if (guard.hit) boss.freeze = 0.65;
-      } else {
-        for (const angle of fanAngles(boss.aim, CLOCKMAKER.fanCount[boss.phase - 1])) {
-          this.spawnBullet(boss.x + Math.sin(angle) * CLOCKMAKER.bulletOffset, boss.z + Math.cos(angle) * CLOCKMAKER.bulletOffset, angle, CLOCKMAKER.bulletSpeed, 'enemy', 0xff3b2e, 0xffb347, 1.05, true, null, true);
-        }
+      } else if (boss.attack === 'beam' || boss.attack === 'hours') {
+        this.fireBossBeams(boss, boss.beams, 0);
       }
       this.fx.shock(boss.x, boss.z, 0xffb02e, 2);
       audio.enemyShoot();
       boss.avatar.setCharge(0);
       boss.recovery = CLOCKMAKER.recovery[boss.phase - 1];
       this.syncBossOpening(boss);
-      boss.cooldown = CLOCKMAKER.attackCooldown[this.loadout.difficulty][boss.phase - 1];
+      // he speeds up as he loses health
+      boss.cooldown = CLOCKMAKER.attackCooldown[this.loadout.difficulty][boss.phase - 1] / tempo;
       boss.turn++;
       return;
     }
@@ -3963,31 +3988,98 @@ export class Game {
     boss.targetX = destination.x;
     boss.targetZ = destination.z;
     boss.aim = Math.atan2(p.x - destination.x, p.z - destination.z);
-    boss.windup = CLOCKMAKER.windup[boss.phase - 1];
+    boss.windup = clockmakerWindup(boss.phase, tempo);
+    boss.windupMax = boss.windup;
     boss.destination.position.set(destination.x, 0.07, destination.z);
     boss.destination.visible = true;
+    boss.beams = [];
+    boss.pendingWave = null;
+    this.hideBossLanes(boss, true);
     if (boss.attack === 'freeze') {
       boss.attackMark.position.set(p.x, 0.07, p.z);
       boss.attackMark.visible = true;
+    } else if (boss.attack === 'beam') {
+      boss.beams = beamAngles(boss.aim, CLOCKMAKER.beamCount[boss.phase - 1]);
+      this.showBossLanes(boss, destination, boss.beams, 0, false);
+    } else if (boss.attack === 'hours') {
+      const [hours, halves] = hourWaves(boss.aim);
+      boss.beams = hours;
+      boss.pendingWave = { angles: halves, delay: Infinity }; // armed on release
+      this.showBossLanes(boss, destination, hours, 0, false);
+      this.showBossLanes(boss, destination, halves, 12, true);
     } else {
-      boss.attackLane.position.set(destination.x, 0.06, destination.z);
-      const corridors = fanCorridors(boss.aim, CLOCKMAKER.fanCount[boss.phase - 1]);
-      boss.fanLanes.forEach((lane, i) => {
-        const corridor = corridors[i];
-        lane.parent!.visible = Boolean(corridor);
-        if (!corridor) return;
-        lane.parent!.rotation.y = corridor.angle;
-        lane.position.z = corridor.start + corridor.length / 2;
-        lane.scale.set(corridor.width, corridor.length, 1);
-      });
-      boss.attackLane.visible = true;
-      if (boss.attack === 'mines') {
-        for (const offset of [-2, 0, 2]) {
-          this.createHazard('mortar', p.x + Math.cos(boss.aim) * offset, p.z - Math.sin(boss.aim) * offset, 1, boss.windup + 0.8, clockmakerClock(boss.phase), null, boss);
-        }
+      // rain: arrows fall fast on marks around the player, on their own (real-time) fuse
+      for (const spot of rainSpots(p.x, p.z, CLOCKMAKER.rainCount[boss.phase - 1], boss.turn)) {
+        spot.x = clamp(spot.x, -this.halfW + 1, this.halfW - 1);
+        spot.z = clamp(spot.z, -this.halfH + 1, this.halfH - 1);
+        this.createHazard('skyarrow', spot.x, spot.z, CLOCKMAKER.rainRadius, CLOCKMAKER.rainFuse, 'real', null, boss);
       }
     }
     this.fx.ring(destination.x, destination.z, 0xffb02e, 1.5, 0.6);
+  }
+
+  /** Lays laser lanes on the ground from `origin`, long enough to cross the whole arena. */
+  private showBossLanes(boss: Boss, origin: { x: number; z: number }, angles: number[], first: number, faint: boolean): void {
+    const length = Math.hypot(this.halfW * 2, this.halfH * 2) + 4;
+    boss.attackLane.position.set(origin.x, 0.06, origin.z);
+    angles.forEach((angle, i) => {
+      const lane = boss.beamLanes[first + i];
+      if (!lane) return;
+      const material = lane.material as THREE.MeshBasicMaterial;
+      material.color.setHex(faint ? 0xffb347 : 0xff493b);
+      material.opacity = faint ? 0.16 : 0.3;
+      lane.parent!.visible = true;
+      lane.parent!.rotation.y = angle;
+      lane.position.z = length / 2;
+      lane.scale.set(CLOCKMAKER.beamWidth, length, 1);
+    });
+    boss.attackLane.visible = true;
+  }
+
+  private hideBossLanes(boss: Boss, all: boolean): void {
+    boss.beamLanes.forEach((lane, i) => {
+      if (all || i < 12) lane.parent!.visible = false;
+    });
+    if (all) boss.attackLane.visible = false;
+  }
+
+  /**
+   * Fires a wave of lasers from where he stands: they light up across the whole
+   * arena at once and pass through walls. One hit per wave; a parry facing him
+   * turns it, like the freeze.
+   */
+  private fireBossBeams(boss: Boss, angles: number[], firstLane: number): void {
+    const p = this.player!;
+    angles.forEach((_, i) => {
+      const lane = boss.beamLanes[firstLane + i];
+      if (!lane) return;
+      const material = lane.material as THREE.MeshBasicMaterial;
+      material.color.setHex(0xfff2d0);
+      material.opacity = 0.9;
+      lane.parent!.visible = true;
+    });
+    boss.attackLane.visible = true;
+    boss.flash = 0.18;
+    this.shake = Math.max(this.shake, 0.3);
+    audio.enemyShoot();
+    // the hour wave arms the half-hour one: it now counts down on his clock
+    if (boss.pendingWave && firstLane === 0) boss.pendingWave.delay = CLOCKMAKER.hoursDelay;
+    if (!angles.some((angle) => beamHits(p.x, p.z, boss.x, boss.z, angle, Game.PLAYER_RADIUS))) return;
+    const guard = parryClockmakerFreeze(
+      { x: p.x, z: p.z, angle: p.angle, radius: p.parryRadius, time: p.parryTime, recovery: p.parryRecovery, focus: this.focus },
+      boss,
+      true,
+    );
+    if (guard.parried) {
+      p.parryTime = guard.time;
+      p.parryRecovery = guard.recovery;
+      this.focus = guard.focus;
+      this.fx.ring(p.x, p.z, 0x2ee6d0, p.parryRadius * 0.9, 0.36);
+      this.fx.sparks(p.x, 0.7, p.z, 0xffd76a, 10, 5);
+      this.emitHud();
+      return;
+    }
+    this.hitPlayer();
   }
 
   private syncBossOpening(boss: Boss): void {
