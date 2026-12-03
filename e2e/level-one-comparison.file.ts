@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { canonicalLevelOneTrace, capturePrototype, compareLevelOneTraces, replayPrototype } from '../tests/support/level-one-trace';
 import { assertEmptyFireTrace, COMPLETION_TRACE_CAP, completionReport, EMPTY_FIRE_TRACE } from '../tests/support/level-one-completion';
+import { levelOneDeathInputs } from '../tests/support/level-one-death';
 import type { BrowserLevelOneTrace, BrowserTraceRequest } from './level-one-comparison.fixture';
 
 const args = Bun.argv.slice(2);
@@ -85,4 +86,14 @@ try {
   assert.deepEqual(emptyBrowser.inputs, EMPTY_FIRE_TRACE);
   assertEmptyFireTrace(emptyBrowser.samples);
   assertEmptyFireTrace(emptyHeadless.samples);
+
+  const deathInputs = levelOneDeathInputs();
+  const deathBrowser = await capture({ kind: 'completion-replay', inputs: deathInputs });
+  const deathHeadless = capturePrototype(deathInputs);
+  const deathReport = completionReport(deathBrowser.samples, deathBrowser.stars, deathHeadless.samples, deathHeadless.outcome);
+  console.log(JSON.stringify({ trace: 'prototype-authored no-fire approach', inputTicks: deathInputs.length,
+    comparison: compareLevelOneTraces(deathBrowser.samples, deathHeadless.samples), completion: deathReport }));
+  assert.equal(deathHeadless.outcome?.kind, 'death');
+  assert.equal(deathReport.rankedProjection.prototype, null);
+  assert.equal(deathReport.rankedProjection.browser, null);
 } finally { await browser.close(); }
