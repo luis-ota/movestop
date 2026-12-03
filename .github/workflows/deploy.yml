@@ -26,7 +26,7 @@ jobs:
     if: github.ref == 'refs/heads/main'
     # Nunca ubuntu-latest: o CI/CD roda no instabox compartilhado.
     runs-on: instabox-medium
-    timeout-minutes: 40
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v7
         with:
@@ -166,9 +166,10 @@ jobs:
           echo "deployment=$dep" >> "$GITHUB_OUTPUT"
 
       - name: Espera a imagem nova servir a URL
-        timeout-minutes: 18
+        timeout-minutes: 26
         env:
           COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
+          COOLIFY_APP_UUID: ${{ secrets.COOLIFY_APP_UUID }}
         run: |
           set -euo pipefail
           dep='${{ steps.deploy.outputs.deployment }}'
@@ -185,36 +186,54 @@ jobs:
           }
           logs() { jq -r '.logs // ""' /tmp/dep.json 2>/dev/null | tail -80; }
 
-          # 200 × 5 s ≈ 16 min: a cold image pull alone can take ten minutes, and
-          # Coolify's status endpoint may stay "in_progress" after the switch.
-          for i in $(seq 1 200); do
-            code=$(curl -sS --max-time 10 -o /tmp/health.json -w '%{http_code}' "$SITE_URL/healthz" 2>/dev/null || echo 000)
-            ok=$(jq -r '.ok // false' /tmp/health.json 2>/dev/null || echo false)
-            commit=$(jq -r '.commit // "unknown"' /tmp/health.json 2>/dev/null || echo unknown)
-            st=$(estado)
-            echo "[$i/200] /healthz => HTTP $code ok=$ok commit=$commit; deployment=$st"
+          # Coolify on the shared Oracle host occasionally loses its SSH session
+          # while starting the container (300 s timeout) and rolls the release
+          # back. Retriggering the same image is safe, so allow one retry.
+          for tentativa in 1 2; do
+            echo "tentativa $tentativa/2: deployment=$dep"
+            for i in $(seq 1 130); do # 130 × 5 s ≈ 11 min por tentativa
+              code=$(curl -sS --max-time 10 -o /tmp/health.json -w '%{http_code}' "$SITE_URL/healthz" 2>/dev/null || echo 000)
+              ok=$(jq -r '.ok // false' /tmp/health.json 2>/dev/null || echo false)
+              commit=$(jq -r '.commit // "unknown"' /tmp/health.json 2>/dev/null || echo unknown)
+              st=$(estado)
+              echo "[$tentativa/$i] /healthz => HTTP $code ok=$ok commit=$commit; deployment=$st"
 
-            # The running commit is proof the deploy switched; the status API is
-            # only a secondary signal and can lag behind the container.
-            if [ "$code" = "200" ] && [ "$ok" = "true" ] && [ "$commit" = "$GITHUB_SHA" ]; then
-              echo "imagem $GITHUB_SHA servindo https://movestop.wired.rs"
-              exit 0
-            fi
+              # The running commit is proof the deploy switched; the status API
+              # is only a secondary signal and can lag behind the container.
+              if [ "$code" = "200" ] && [ "$ok" = "true" ] && [ "$commit" = "$GITHUB_SHA" ]; then
+                echo "imagem $GITHUB_SHA servindo https://movestop.wired.rs"
+                exit 0
+              fi
+              case "$st" in
+                failed|cancelled|failed-with-warning)
+                  echo "Coolify marcou o deployment como falho:"
+                  logs
+                  break;;
+              esac
+              # Older images have no commit marker; fall back to the status API.
+              if [ "$code" = "200" ] && [ "$ok" = "true" ] && [ "$commit" = "unknown" ] && [ "$st" = "finished" ]; then
+                echo "deployment concluído (imagem sem marcador de commit)"
+                exit 0
+              fi
+              sleep 5
+            done
+
+            [ "$tentativa" = 1 ] || break
             case "$st" in
-              failed|cancelled|failed-with-warning)
-                echo "Coolify marcou o deployment como falho:"
-                logs
-                exit 1;;
+              failed|cancelled|failed-with-warning) ;;
+              *) break;; # não falhou explicitamente: não duplica o deploy
             esac
-            # Older images have no commit marker; fall back to the status API.
-            if [ "$code" = "200" ] && [ "$ok" = "true" ] && [ "$commit" = "unknown" ] && [ "$st" = "finished" ]; then
-              echo "deployment concluído (imagem sem marcador de commit)"
-              exit 0
-            fi
-            sleep 5
+
+            echo "nova tentativa: a URL continua na imagem anterior"
+            sleep 20
+            code=$(curl -sS --config "$cfg" --max-time 25 -o /tmp/deploy.json \
+              -w '%{http_code}' -X POST "$COOLIFY_URL/api/v1/deploy?uuid=$COOLIFY_APP_UUID&force=true" 2>/dev/null || echo 000)
+            [ "$code" = "200" ] || { head -c 500 /tmp/deploy.json; exit 1; }
+            dep=$(jq -r '.deployments[0].deployment_uuid // .deployment_uuid // empty' /tmp/deploy.json)
+            [ -n "$dep" ] || { echo "sem deployment_uuid na nova tentativa"; exit 1; }
           done
-          echo "a imagem $GITHUB_SHA não ficou saudável em $SITE_URL em ~16 min"
-          logs
+
+          echo "a imagem $GITHUB_SHA não ficou saudável em $SITE_URL"
           exit 1
 
       - name: Confere a tag persistida no Coolify
