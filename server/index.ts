@@ -22,6 +22,7 @@ import { LEADERBOARD_API, LEADERBOARD_PATH } from '../src/shared/leaderboard';
 
 import { DuelRoom, type ServerPlayer, type SocketData } from './duel-room';
 import { DrainController, DRAIN_MESSAGE, drainHealth, stopAfterSocketClose } from './drain';
+import { healthPayload } from './health';
 import {
   DUEL_RULES,
   isFinitePair,
@@ -713,16 +714,16 @@ function healthResponse(method: string): Response {
   }
 
   const ok = drainHealth(clientAvailable, drain.draining);
-  const body = JSON.stringify({
+  const body = JSON.stringify(healthPayload({
     ok,
     draining: drain.draining,
-    client: clientAvailable ? 'ok' : 'missing',
-    uptime: Math.round(process.uptime()),
+    clientAvailable,
+    uptimeSeconds: process.uptime(),
     rooms: rooms.size,
     maxRooms: MAX_ROOMS,
     players: countPlayers(),
     connections: connections.size,
-  });
+  }, process.env.MOVESTOP_COMMIT));
 
   const headers = securedHeaders({
     'Content-Type': 'application/json; charset=utf-8',

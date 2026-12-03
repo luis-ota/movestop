@@ -117,8 +117,43 @@ jobs:
           tags: movestop:ci
           cache-from: type=gha,scope=movestop-ci
           cache-to: type=gha,mode=max,scope=movestop-ci
+          build-args: |
+            GIT_COMMIT=${{ github.sha }}
           provenance: false
           sbom: false
+
+      - name: Verify container healthcheck and commit marker
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          name="movestop-health-${RANDOM}${RANDOM}"
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+          docker run -d --name "$name" --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --memory 512m --cpus 1 --pids-limit 128 \
+            --tmpfs /tmp:rw,nosuid,nodev,noexec,size=64m,mode=1777 \
+            --env HOME=/tmp --env TMPDIR=/tmp --env NODE_ENV=production \
+            --env PAYMENTS_ENABLED=0 --env ALLOWED_ORIGINS=https://allowed.example \
+            --env TRUST_PROXY=0 movestop:ci >/dev/null
+
+          # The image healthcheck must pass for real: a missing curl made the
+          # managed Coolify check report a false healthy state before.
+          status=starting
+          for _ in $(seq 1 40); do
+            status=$(docker inspect --format '{{.State.Health.Status}}' "$name" 2>/dev/null || echo unknown)
+            [ "$status" = healthy ] && break
+            if [ "$status" = unhealthy ]; then
+              docker inspect --format '{{json .State.Health.Log}}' "$name" || true
+              docker logs "$name" || true
+              exit 1
+            fi
+            sleep 1
+          done
+          [ "$status" = healthy ] || { echo "healthcheck status: $status"; docker logs "$name" || true; exit 1; }
+
+          docker exec "$name" curl -fsS -o /dev/null http://127.0.0.1:8788/healthz
+          docker exec "$name" curl -fsS http://127.0.0.1:8788/healthz > /tmp/health.json
+          jq -e --arg sha "$GITHUB_SHA" '.ok == true and .commit == $sha' /tmp/health.json >/dev/null
+          echo "container healthy; /healthz commit marker matches $GITHUB_SHA"
 
       - name: Verify production image origin policy and Stripe gate offline
         timeout-minutes: 2

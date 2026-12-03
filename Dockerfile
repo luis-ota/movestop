@@ -36,6 +36,17 @@ ENV NODE_ENV=production \
 RUN addgroup -S -g 10001 app \
     && adduser -S -u 10001 -G app -H app
 
+# Coolify's managed healthcheck shells out to curl; without it the check
+# reports a false pass. Keep the layer before the build identity so the
+# package install stays cached across releases.
+RUN apk add --no-cache curl
+
+# Build identity exposed by /healthz. The deploy workflow compares it with the
+# commit it published instead of trusting a deployment status that can lag.
+ARG GIT_COMMIT=unknown
+ENV MOVESTOP_COMMIT=$GIT_COMMIT
+LABEL org.movestop.commit=$GIT_COMMIT
+
 COPY --from=build --chown=app:app /app/dist ./dist
 COPY --from=build --chown=app:app /app/package.json ./package.json
 COPY --from=build --chown=app:app /tmp/server-check/index.js ./server/index.js
@@ -47,6 +58,6 @@ EXPOSE 8788
 STOPSIGNAL SIGTERM
 
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
-  CMD wget -q -O /dev/null "http://127.0.0.1:${PORT:-8788}/healthz" || exit 1
+  CMD curl -fsS -o /dev/null "http://127.0.0.1:${PORT:-8788}/healthz" || exit 1
 
 CMD ["bun", "server/index.js"]

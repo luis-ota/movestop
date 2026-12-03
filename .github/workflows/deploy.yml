@@ -103,6 +103,8 @@ jobs:
             ${{ env.IMAGE }}:${{ github.sha }}
           cache-from: type=gha,scope=movestop
           cache-to: type=gha,mode=max,scope=movestop
+          build-args: |
+            GIT_COMMIT=${{ github.sha }}
           provenance: false
           sbom: false
 
@@ -163,8 +165,8 @@ jobs:
           [ -n "$dep" ] || { echo "sem deployment_uuid na resposta"; head -c 500 /tmp/deploy.json; exit 1; }
           echo "deployment=$dep" >> "$GITHUB_OUTPUT"
 
-      - name: Espera o deployment terminar e a URL responder
-        timeout-minutes: 15
+      - name: Espera a imagem nova servir a URL
+        timeout-minutes: 18
         env:
           COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
         run: |
@@ -183,12 +185,19 @@ jobs:
           }
           logs() { jq -r '.logs // ""' /tmp/dep.json 2>/dev/null | tail -80; }
 
-          for i in $(seq 1 120); do # 120 × 5 s = 10 min
-            code=$(curl -sS --max-time 5 -o /tmp/health.json -w '%{http_code}' "$SITE_URL/healthz" 2>/dev/null || echo 000)
+          # 200 × 5 s ≈ 16 min: a cold image pull alone can take ten minutes, and
+          # Coolify's status endpoint may stay "in_progress" after the switch.
+          for i in $(seq 1 200); do
+            code=$(curl -sS --max-time 10 -o /tmp/health.json -w '%{http_code}' "$SITE_URL/healthz" 2>/dev/null || echo 000)
+            ok=$(jq -r '.ok // false' /tmp/health.json 2>/dev/null || echo false)
+            commit=$(jq -r '.commit // "unknown"' /tmp/health.json 2>/dev/null || echo unknown)
             st=$(estado)
-            echo "[$i/120] /healthz => HTTP $code; deployment=$st"
-            if [ "$code" = "200" ] && [ "$st" = "finished" ]; then
-              echo "deployment concluído e URL saudável"
+            echo "[$i/200] /healthz => HTTP $code ok=$ok commit=$commit; deployment=$st"
+
+            # The running commit is proof the deploy switched; the status API is
+            # only a secondary signal and can lag behind the container.
+            if [ "$code" = "200" ] && [ "$ok" = "true" ] && [ "$commit" = "$GITHUB_SHA" ]; then
+              echo "imagem $GITHUB_SHA servindo https://movestop.wired.rs"
               exit 0
             fi
             case "$st" in
@@ -197,9 +206,14 @@ jobs:
                 logs
                 exit 1;;
             esac
+            # Older images have no commit marker; fall back to the status API.
+            if [ "$code" = "200" ] && [ "$ok" = "true" ] && [ "$commit" = "unknown" ] && [ "$st" = "finished" ]; then
+              echo "deployment concluído (imagem sem marcador de commit)"
+              exit 0
+            fi
             sleep 5
           done
-          echo "o deployment não terminou com a URL saudável em 10 min"
+          echo "a imagem $GITHUB_SHA não ficou saudável em $SITE_URL em ~16 min"
           logs
           exit 1
 
@@ -225,11 +239,15 @@ jobs:
           set -euo pipefail
           for i in $(seq 1 12); do
             health=$(curl -sS -o /tmp/health.json -w '%{http_code}' --max-time 10 "$SITE_URL/healthz" || echo 000)
+            ok=$(jq -r '.ok // false' /tmp/health.json 2>/dev/null || echo false)
+            commit=$(jq -r '.commit // "unknown"' /tmp/health.json 2>/dev/null || echo unknown)
             home=$(curl -sS -o /tmp/home.html -w '%{http_code}' --max-time 10 "$SITE_URL/" || echo 000)
-            echo "[$i/12] /healthz => $health $(head -c 80 /tmp/health.json 2>/dev/null || true)"
+            echo "[$i/12] /healthz => $health ok=$ok commit=$commit"
             echo "[$i/12] / => $home"
-            if [ "$health" = "200" ] && [ "$home" = "200" ] && grep -qi "MOVESTOP" /tmp/home.html; then
-              echo "deploy verificado: https://movestop.wired.rs"
+            if [ "$health" = "200" ] && [ "$ok" = "true" ] \
+              && { [ "$commit" = "$GITHUB_SHA" ] || [ "$commit" = "unknown" ]; } \
+              && [ "$home" = "200" ] && grep -qi "MOVESTOP" /tmp/home.html; then
+              echo "deploy verificado: https://movestop.wired.rs ($commit)"
               exit 0
             fi
             sleep 5

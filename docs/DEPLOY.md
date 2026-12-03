@@ -57,8 +57,15 @@ uninterrupted games.
   enfileira jobs de todos os projetos. Assim um run pendente não é cancelado por outro push/PR.
   Se o slot estiver ocupado, espere; não apague a caixa de outro projeto.
 - Jobs e steps têm `timeout-minutes` para não prender o slot por horas. O deploy só é aceito
-  quando o Coolify marca o deployment como `finished`, a tag persistida é o SHA do commit e
-  `/healthz` + a home respondem 200.
+  quando a imagem publicada está realmente servindo: `/healthz` responde `200` com `ok: true` e
+  o campo `commit` igual ao SHA recém-publicado. A tag persistida no Coolify e a home também são
+  conferidas. O status de deployment do Coolify é usado apenas para detectar falha explícita,
+  porque ele pode continuar `in_progress` depois que o contêiner novo já assumiu o tráfego.
+- O `Dockerfile` recebe `GIT_COMMIT` como build-arg e o expõe em `/healthz` (`commit`). O CI
+  constrói a imagem com o SHA do commit e valida o healthcheck real do contêiner antes de publicar.
+- A imagem de runtime instala `curl` porque o healthcheck gerenciado pelo Coolify depende dele;
+  sem o binário o Coolify registrava `curl: not found` e ainda assim marcava o contêiner como
+  saudável. O `HEALTHCHECK` da imagem usa o mesmo `curl` contra `127.0.0.1:$PORT/healthz`.
 - O PATCH de deploy reaplica o healthcheck em `127.0.0.1:8788`; `localhost` no Alpine pode
   resolver para `::1`, enquanto o Bun escuta apenas IPv4.
 - Para trabalho local em uma caixa instabox, use a fila compartilhada:
