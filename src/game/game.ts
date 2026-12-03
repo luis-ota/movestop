@@ -80,6 +80,7 @@ import {
   resolveCircle,
   segAABB,
 } from './movement';
+import { CAMPAIGN_MOVE_SPEED, CAMPAIGN_PLAYER_RADIUS, CAMPAIGN_WAVE_DELAY_SECONDS, campaignTimeScale, damp } from './campaign-rules';
 import {
   DUEL_GRID,
   DUEL_RULES,
@@ -387,8 +388,6 @@ interface Boss {
 }
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
-const damp = (v: number, target: number, lambda: number, dt: number) =>
-  v + (target - v) * (1 - Math.exp(-lambda * dt));
 
 export interface SandboxOptions {
   invulnerable: boolean;
@@ -2250,8 +2249,7 @@ export class Game {
     // The world genuinely stops when the player stops; committed hazards below are the exception.
     let baseTarget = p.moving || p.dashTime > 0 ? 1 : 0;
     if (this.slowmo > 0) baseTarget = Math.min(baseTarget, 0.18);
-    this.timeScale = damp(this.timeScale, baseTarget, 9, dt);
-    if (this.timeScale < 0.005) this.timeScale = 0;
+    this.timeScale = campaignTimeScale(this.timeScale, baseTarget, dt);
     const simDt = dt * this.timeScale;
     this.levelTime += simDt;
     audio.setIntensity(this.timeScale);
@@ -2270,7 +2268,7 @@ export class Game {
     this.updateHeldFire();
 
     // movement
-    const speed = 4.75;
+    const speed = CAMPAIGN_MOVE_SPEED;
     if (this.isClockmakerFrozen()) {
       p.vx = 0;
       p.vz = 0;
@@ -2349,7 +2347,7 @@ export class Game {
     }
   }
 
-  private static readonly PLAYER_RADIUS = 0.3;
+  private static readonly PLAYER_RADIUS = CAMPAIGN_PLAYER_RADIUS;
 
   /** Resolves the player against solids without moving it (spawn, revive, snapshots). */
   private collidePlayer(p: PlayerState): void {
@@ -4013,7 +4011,7 @@ export class Game {
     if (this.completionPending) return;
     if (this.waveIndex < this.level.waves.length - 1) {
       if (this.nextWaveTimer < 0) {
-        this.nextWaveTimer = 1.05;
+        this.nextWaveTimer = CAMPAIGN_WAVE_DELAY_SECONDS;
       } else {
         this.nextWaveTimer -= dt;
         if (this.nextWaveTimer <= 0) {

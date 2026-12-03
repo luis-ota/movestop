@@ -1,6 +1,7 @@
 import './style.css';
 import './ui/first-play-tutorial.css';
 import { Game, type GameResult, type Loadout } from './game/game';
+import { campaignStars } from './game/campaign-rules';
 import { UI, placeCrosshair, type DeathView, type UIActions, type WinView } from './ui/ui';
 import { loadSave, persist } from './game/save';
 import { DEFAULT_SKIN, DEFAULT_THEME, DEFAULT_TRAIL, findItem, findPack, findSkin, findTheme, findTrail, REVIVE_COST, REVIVE_COST_STEP } from './game/catalog';
@@ -740,7 +741,7 @@ function handleWin(result: GameResult): void {
   const level = LEVELS[result.level - 1];
   if (!level) return;
   const previousStars = save.stars[level.id] ?? 0;
-  const stars = result.time <= level.par ? 3 : result.time <= level.par * 1.6 ? 2 : 1;
+  const stars = campaignStars(result.time, level.par);
   const firstClear = previousStars === 0;
   save.stars[level.id] = Math.max(previousStars, stars);
   if (!save.best[level.id] || result.time < save.best[level.id]) save.best[level.id] = result.time;
