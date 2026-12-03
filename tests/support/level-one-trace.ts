@@ -98,7 +98,8 @@ export function compareLevelOneTraces(browser: readonly TraceSample[], prototype
     firstUnpairedTick: sameExtent ? null : overlap,
     overlap, firstByDomain, firstProjectileDifference, first: Number.isFinite(first) ? first : null,
     firstMaterialDifference: Number.isFinite(firstMaterial) ? firstMaterial : null,
-    checkpoints: [...new Set([0, 60, 95, 175, 199, 200, 250, 313, ...Object.values(firstByDomain),
+    checkpoints: [...new Set([0, 60, 95, 175, 199, 200, 250, 313, 320, 321,
+      ...Object.values(firstByDomain).flatMap(tick => [tick - 1, tick]),
       ...(firstProjectileDifference === null ? [] : [firstProjectileDifference - 1, firstProjectileDifference]), overlap - 1])]
       .filter(tick => tick >= 0 && tick < overlap).sort((a, b) => a - b)
       .map(tick => ({ tick, browser: browser[tick], prototype: prototype[tick] })),

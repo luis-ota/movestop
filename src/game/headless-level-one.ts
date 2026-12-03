@@ -6,13 +6,14 @@ import { consumeEnemySpawnGrace, ENEMY_SPAWN_GRACE_SECONDS, initialEnemyFireDela
 import { clearEnemySight, steerKitingEnemy } from './enemy-steering';
 import { enemyShotAngle, ENEMY_SHOT_OFFSET } from './enemy-shot';
 import { enemyDropsAmmo } from './ammo-drop';
+import { separateEnemyPair } from './enemy-separation';
 import { ENEMY_DEFS, expandLevel, LEVELS } from './levels';
 import { moveCircle, segAABB, type Box, type Point } from './movement';
 import { NavGrid } from './navigation';
 import { createSpawnRandom, FLOOR_GLYPHS, selectSpawnCell } from './spawn';
 
 export const LEVEL_ONE_EXPERIMENT = Object.freeze({
-  id: 'level-one-headless-poc-v5', level: 1, difficulty: 'normal', seed: 0x17_01,
+  id: 'level-one-headless-poc-v6', level: 1, difficulty: 'normal', seed: 0x17_01,
   tickRate: 60, maxTicks: 3600, maxProjectiles: 96, baseHp: 1, upgrades: 0,
 } as const);
 const rules = LEVEL_ONE_EXPERIMENT;
@@ -200,6 +201,14 @@ export function createLevelOneExperiment(options?: Readonly<{ projectileLimitFor
           player.ammo = Math.min(16, player.ammo + 1);
           return false;
         });
+        // Like Game, separate surviving pairs after projectiles and pickups,
+        // before advancing the wave. Do not move newly spawned enemies here.
+        for (let i = 0; i < enemies.length; i++) {
+          if (!enemies[i].hp) continue;
+          for (let j = i + 1; j < enemies.length; j++) {
+            if (enemies[j].hp) separateEnemyPair(enemies[i], enemies[j], gunner.radius, gunner.radius);
+          }
+        }
         if (!outcome && player.hp <= 0) outcome = { kind: 'death', ticks: tick };
         if (!outcome && enemies.every(enemy => enemy.hp === 0)) {
           if (wave + 1 === level.waves.length) {

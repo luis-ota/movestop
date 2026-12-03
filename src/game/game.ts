@@ -85,6 +85,7 @@ import { consumeEnemySpawnGrace, ENEMY_SPAWN_GRACE_SECONDS, initialEnemyFireDela
 import { clearEnemySight, moveEnemyBody, seekEnemyBody, steerKitingEnemy } from './enemy-steering';
 import { enemyShotAngle, ENEMY_SHOT_OFFSET } from './enemy-shot';
 import { enemyDropsAmmo } from './ammo-drop';
+import { separateEnemyPair } from './enemy-separation';
 import {
   DUEL_GRID,
   DUEL_RULES,
@@ -3942,17 +3943,7 @@ export class Game {
       for (let j = i + 1; j < this.enemies.length; j++) {
         const b = this.enemies[j];
         if (!b.alive) continue;
-        const dx = b.x - a.x;
-        const dz = b.z - a.z;
-        const d = Math.hypot(dx, dz);
-        const min = a.def.radius + b.def.radius + 0.05;
-        if (d > 1e-5 && d < min) {
-          const push = ((min - d) / 2) * 0.7;
-          a.x -= (dx / d) * push;
-          a.z -= (dz / d) * push;
-          b.x += (dx / d) * push;
-          b.z += (dz / d) * push;
-        }
+        separateEnemyPair(a, b, a.def.radius, b.def.radius);
       }
     }
   }

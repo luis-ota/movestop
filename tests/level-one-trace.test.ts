@@ -34,7 +34,7 @@ test('comparison reports per-domain first divergence and keeps each real trace e
   expect(report.firstMaterialDifference).toBe(3);
   expect(report.firstByDomain).toEqual({ enemies: 3, movement: 5, firing: 7, worldClock: 8, outcome: 9 });
   expect(report.firstProjectileDifference).toBe(6);
-  expect(report.checkpoints.map(sample => sample.tick)).toEqual([0, 3, 5, 6, 7, 8, 9]);
+  expect(report.checkpoints.map(sample => sample.tick)).toEqual([0, 2, 3, 4, 5, 6, 7, 8, 9]);
   expect(report.terminal.browser?.outcome).toBe('death');
   expect(report.terminal.prototype).toEqual(prototype.at(-1));
 });
