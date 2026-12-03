@@ -1,0 +1,68 @@
+import { Game } from '../src/game/game';
+import { DEFAULT_SKIN, DEFAULT_THEME, DEFAULT_TRAIL, findSkin, findTheme, findTrail } from '../src/game/catalog';
+import { type LevelOneIntent, LEVEL_ONE_EXPERIMENT } from '../src/game/headless-level-one';
+import { createSpawnRandom } from '../src/game/spawn';
+import { campaignStars } from '../src/game/campaign-rules';
+import { LEVELS } from '../src/game/levels';
+import { COMBAT_SEED, TRACE_CAP, TRACE_DT, type TraceSample } from '../tests/support/level-one-trace';
+
+// TS-private Game members read through this adapter are fixture-only; no live
+// object is exposed and the adapter never writes combat state. The manual
+// step runs the existing playing branch without RAF pacing or render work.
+interface GameProbe {
+  raf: number;
+  updateGame(dt: number): void;
+  player: TraceSample['player'];
+  enemies: Array<TraceSample['enemies'][number] & { alive: boolean; fireTimer: number }>;
+  bullets: Array<{ alive: boolean; owner: string }>;
+  waveIndex: number;
+  kills: number;
+  levelTime: number;
+}
+
+function runComparisonTrace(inputs: readonly LevelOneIntent[]) {
+  if (inputs.length > TRACE_CAP) throw new Error('Trace exceeds fixture cap');
+  const combat = createSpawnRandom(COMBAT_SEED);
+  const canvas = document.createElement('canvas');
+  document.body.append(canvas);
+  const noop = () => {};
+  const game = new Game(canvas, {
+    onHud: noop, onLevelReady: noop, onWave: noop, onWin: noop, onDeath: noop, onPlayerHit: noop, onSpecial: noop,
+  }, { skin: findSkin(DEFAULT_SKIN), theme: findTheme(DEFAULT_THEME), trail: findTrail(DEFAULT_TRAIL),
+    upgrades: [], difficulty: LEVEL_ONE_EXPERIMENT.difficulty }, combat.next);
+  const probe = game as unknown as GameProbe;
+  cancelAnimationFrame(probe.raf);
+
+  try {
+    game.startLevel(0, false, LEVEL_ONE_EXPERIMENT.seed);
+    game.beginPlay();
+    function sample(tick: number): TraceSample {
+      const { x, z, hp, ammo } = probe.player;
+      const state = game.getState();
+      return { tick, wave: probe.waveIndex + 1, kills: probe.kills, player: { x, z, hp, ammo },
+        enemies: probe.enemies.filter(e => e.alive).map(e => ({ x: e.x, z: e.z, hp: e.hp, cooldown: e.fireTimer, windup: e.windup })),
+        playerShots: probe.bullets.filter(b => b.alive && b.owner === 'player').length,
+        enemyShots: probe.bullets.filter(b => b.alive && b.owner === 'enemy').length,
+        worldSeconds: probe.levelTime, activeSeconds: tick * TRACE_DT,
+        outcome: state === 'won' ? 'clear' : state === 'dying' || state === 'dead' ? 'death' : null };
+    }
+    const samples = [sample(0)];
+    for (const [i, input] of inputs.entries()) {
+      game.setTouchMove(input.moveX, input.moveZ);
+      game.setTouchAim(input.aimX, input.aimZ);
+      game.setTouchFire(input.fire);
+      probe.updateGame(TRACE_DT);
+      const state = sample(i + 1);
+      samples.push(state);
+      if (state.outcome) break;
+    }
+    const last = samples.at(-1)!;
+    return { samples, stars: last.outcome === 'clear' ? campaignStars(last.worldSeconds, LEVELS[0].par) : null };
+  } finally {
+    game.dispose();
+    canvas.remove();
+  }
+}
+
+Object.assign(window, { runComparisonTrace });
+export type BrowserLevelOneTrace = ReturnType<typeof runComparisonTrace>;

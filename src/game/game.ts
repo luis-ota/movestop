@@ -560,7 +560,10 @@ export class Game {
     targetLife: number;
   }>();
 
-  constructor(canvas: HTMLCanvasElement, events: GameEvents, loadout: Loadout) {
+  constructor(canvas: HTMLCanvasElement, events: GameEvents, loadout: Loadout,
+    // Offline fixtures can isolate combat randomness from rendering. Ordinary
+    // play still makes the same Math.random calls at the same gameplay sites.
+    private readonly fixtureCombatRandom?: () => number) {
     this.canvas = canvas;
     this.events = events;
     this.loadout = loadout;
@@ -1549,6 +1552,10 @@ export class Game {
     this.shake = Math.max(this.shake, 0.08);
   }
 
+  private combatRandom(): number {
+    return this.fixtureCombatRandom ? this.fixtureCombatRandom() : Math.random();
+  }
+
   private tryShoot(): void {
     if (this.mode === 'duel') return;
     const p = this.player;
@@ -1567,7 +1574,7 @@ export class Game {
     const sx = p.x + dx * 0.58;
     const sz = p.z + dz * 0.58;
     const spread = 0.01;
-    const a = p.angle + (Math.random() - 0.5) * spread;
+    const a = p.angle + (this.combatRandom() - 0.5) * spread;
     this.spawnBullet(sx, sz, a, 17.5, 'player', 0x7ff7ef, this.loadout.trail.color, 1, false, null);
     this.fx.sparks(sx, 0.56, sz, this.loadout.trail.color, 4, 3.2);
     this.shake = Math.max(this.shake, 0.075);
@@ -2167,7 +2174,7 @@ export class Game {
       hp: enemyHpFor(type, this.loadout.difficulty),
       alive: true,
       avatar,
-      fireTimer: 1.1 + Math.random() * 1.2,
+      fireTimer: 1.1 + this.combatRandom() * 1.2,
       attackCd: 0,
       visibility: 1,
       trailTimer: 0,
@@ -2185,7 +2192,7 @@ export class Game {
       burstLeft: 0,
       burstTimer: 0,
       charge: 0,
-      strafeDir: Math.random() < 0.5 ? -1 : 1,
+      strafeDir: this.combatRandom() < 0.5 ? -1 : 1,
       grace: 0.65,
       lungeTime: 0,
       lungeCd: 0,
@@ -2531,7 +2538,7 @@ export class Game {
           if (e.laser) e.laser.visible = false;
           if (e.laserMat) e.laserMat.opacity = 0;
           e.fireTimer =
-            (e.def.fireEvery / level.fireScale) * this.difficulty.enemyFireMult + Math.random() * ENEMY_FIRE_JITTER;
+            (e.def.fireEvery / level.fireScale) * this.difficulty.enemyFireMult + this.combatRandom() * ENEMY_FIRE_JITTER;
           e.avatar.setCharge(0);
           e.charge = 0;
         }
@@ -2928,7 +2935,7 @@ export class Game {
         if (r.cooldown > 0 || !see) break;
         const awaySpeed = p.vx * dirX + p.vz * dirZ; // dir points from him to the player
         const comboReady = this.difficulty.id === 'impossible' && r.comboCd <= 0;
-        const choice = chooseRoninAttack({ dist, phase: r.phase, awaySpeed, last: r.last, roll: Math.random(), comboReady }, t);
+        const choice = chooseRoninAttack({ dist, phase: r.phase, awaySpeed, last: r.last, roll: this.combatRandom(), comboReady }, t);
         if (choice === 'combo') {
           r.queue = [...COMBO_FOLLOWUP];
           r.comboCd = t.combo.cooldown;
@@ -3233,7 +3240,7 @@ export class Game {
     const len = Math.hypot(ax, az) || 1;
     ax /= len;
     az /= len;
-    const side = Math.random() < 0.5 ? -0.35 : 0.35;
+    const side = this.combatRandom() < 0.5 ? -0.35 : 0.35;
     const dx = ax + az * side;
     const dz = az - ax * side;
     const dl = Math.hypot(dx, dz) || 1;
@@ -3460,7 +3467,7 @@ export class Game {
     const tx = p.x + p.vx * lead;
     const tz = p.z + p.vz * lead;
     let angle = e.type === 'sniper' ? e.aimAngle : Math.atan2(tx - e.x, tz - e.z);
-    angle += (Math.random() - 0.5) * e.def.spread * 2;
+    angle += (this.combatRandom() - 0.5) * e.def.spread * 2;
     const speed = e.def.bulletSpeed * level.speedScale * this.difficulty.enemyBulletSpeedMult;
     const sx = e.x + Math.sin(angle) * 0.52;
     const sz = e.z + Math.cos(angle) * 0.52;
@@ -3680,7 +3687,7 @@ export class Game {
     this.kills++;
     if (this.slowmo <= 0) this.focus = Math.min(100, this.focus + 14);
     this.removeEnemyExtras(e);
-    if (!this.level?.noAmmoDrops && (Math.random() < 0.34 * this.difficulty.ammoDropMult || e.type === 'shield' || e.type === 'mortar' || e.type === 'warden' || this.level?.boss)) {
+    if (!this.level?.noAmmoDrops && (this.combatRandom() < 0.34 * this.difficulty.ammoDropMult || e.type === 'shield' || e.type === 'mortar' || e.type === 'warden' || this.level?.boss)) {
       this.dropAmmo(e.x, e.z);
     }
   }
