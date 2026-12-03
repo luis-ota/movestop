@@ -14,6 +14,8 @@
   --ranking-border: #43564c;
   --ranking-muted: #becfc0;
   --ranking-accent: #edcd8b;
+  --ranking-control: #182520;
+  --ranking-control-border: #84998c;
   width: min(100% - 2rem, 58rem);
   margin-inline: auto;
   padding-block: max(1rem, env(safe-area-inset-top)) max(2.5rem, env(safe-area-inset-bottom));
@@ -26,6 +28,24 @@
 .ranking-page h1 { margin: 1rem 0 .3rem; font-size: clamp(1.9rem, 6vw, 3.25rem); line-height: 1.1; }
 .ranking-page h2 { margin: 0 0 .75rem; font-size: 1.35rem; }
 .ranking-intro, .ranking-notice, .ranking-controls p { color: var(--ranking-muted); }
+.ranking-tabs { display: flex; flex-wrap: wrap; gap: .4rem; margin-block-start: 1.25rem; }
+.ranking-tabs button, .ranking-filters select {
+  min-height: 2.75rem;
+  padding: .35rem .65rem;
+  background: var(--ranking-control);
+  border: 1px solid var(--ranking-control-border);
+  border-radius: .25rem;
+  color: inherit;
+  font: inherit;
+}
+.ranking-tabs [aria-selected='true'] { background: var(--ranking-accent); color: #101917; font-weight: 700; }
+.ranking-filters { display: flex; flex-wrap: wrap; gap: .45rem .75rem; align-items: center; margin-block: .75rem; }
+.ranking-filters select { color-scheme: dark; max-width: 100%; }
+.ranking-notice[data-status='unavailable'], .ranking-notice[data-status='empty'], .ranking-notice[data-status='error'] {
+  border-inline-start: 2px solid var(--ranking-border);
+  padding: .7rem .85rem;
+  background: var(--ranking-control);
+}
 .ranking-board, .ranking-profile { margin-block-start: 1.5rem; }
 .ranking-board ol { padding: 0; margin: 0; list-style: none; }
 .ranking-podium { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; gap: .45rem; }

@@ -26,6 +26,8 @@ const fullBoard: RankedPlayer[] = Array.from({ length: 10 }, (_, index) => ({
 }));
 let enabled = false;
 let players = fullBoard;
+let boardStatus = 200;
+let duelReads = 0;
 let nickname: string | null | undefined;
 const failures: string[] = [];
 page.on('pageerror', error => { failures.push(error.message); });
@@ -78,7 +80,10 @@ await context.route('**/*', async route => {
   if (path === `${LEADERBOARD_API}/status`) {
     return route.fulfill({ status: enabled ? 200 : 404, json: { enabled } });
   }
-  if (path === LEADERBOARD_API) return route.fulfill({ json: { players } });
+  if (path === LEADERBOARD_API) {
+    duelReads++;
+    return route.fulfill({ status: boardStatus, json: { players } });
+  }
   if (path === `${LEADERBOARD_API}/profile`) {
     if (route.request().method() === 'POST') {
       const input = route.request().postDataJSON();
@@ -109,8 +114,44 @@ try {
   await link.focus();
   await page.keyboard.press('Enter');
   await page.waitForURL(origin + LEADERBOARD_PATH);
-  await page.locator('.ranking-podium').waitFor();
-  assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Duel leaderboard');
+  const campaignTab = page.getByRole('tab', { name: 'Campaign' });
+  const speedTab = page.getByRole('tab', { name: 'Speed' });
+  const duelsTab = page.getByRole('tab', { name: 'Duels' });
+  const campaign = page.getByRole('tabpanel', { name: 'Campaign' });
+  const speed = page.getByRole('tabpanel', { name: 'Speed' });
+  const duels = page.getByRole('tabpanel', { name: 'Duels' });
+  await campaign.waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Leaderboard');
+  await page.keyboard.press('Shift+Tab');
+  assert.match(await page.evaluate(() => document.activeElement?.textContent ?? ''), /Home/);
+  await page.keyboard.press('Tab');
+  assert.equal(await campaignTab.getAttribute('aria-selected'), 'true');
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Campaign');
+  const campaignDifficulty = campaign.getByLabel('Difficulty');
+  assert.equal(await campaignDifficulty.inputValue(), 'normal');
+  await campaignDifficulty.selectOption('hard');
+  await campaign.getByText(/^Hard: public standings are not available yet/).waitFor();
+  assert.equal(await campaign.locator('.ranking-entry').count(), 0);
+  await campaignTab.focus();
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Speed');
+  assert.equal(await speedTab.getAttribute('aria-selected'), 'false');
+  await page.keyboard.press('Space');
+  const speedDifficulty = speed.getByLabel('Difficulty');
+  const speedLevel = speed.getByLabel('Level', { exact: true });
+  assert.equal(await speedDifficulty.inputValue(), 'normal');
+  assert.equal(await speedLevel.inputValue(), '1');
+  await speedLevel.selectOption('9');
+  await speedDifficulty.selectOption('impossible');
+  await speed.getByText(/^Level 09 · Impossible: public standings are not available yet/).waitFor();
+  assert.equal(await speed.locator('.ranking-entry').count(), 0);
+  await campaignTab.click();
+  assert.equal(await campaignDifficulty.inputValue(), 'hard');
+  assert.equal(duelReads, 0);
+  await page.keyboard.press('End');
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Duels');
+  await page.keyboard.press('Enter');
+  await duels.locator('.ranking-podium').waitFor();
   assert.equal(await page.locator('.ranking-podium > li').count(), 3);
   assert.equal(await page.locator('.ranking-list > li').count(), 7);
   assert.equal(await page.locator('.ranking-list li').first().locator('.ranking-nick').textContent(), unsafeNickname);
@@ -126,13 +167,22 @@ try {
     const [first, second] = await Promise.all([page.locator('[data-rank="1"]').boundingBox(), page.locator('[data-rank="2"]').boundingBox()]);
     assert.ok(first && second && first.x > second.x && first.height > second.height);
   }
-  await page.keyboard.press('Shift+Tab');
-  assert.match(await page.evaluate(() => document.activeElement?.textContent ?? ''), /Home/);
   await page.getByRole('button', { name: 'Sign in with Google' }).waitFor();
 
+  boardStatus = 404;
+  await speedTab.click();
+  assert.equal(await speedLevel.inputValue(), '9');
+  await duelsTab.click();
+  await duels.locator('[data-status="unavailable"]').waitFor();
+  boardStatus = 503;
+  await campaignTab.click();
+  await duelsTab.click();
+  await duels.locator('[data-status="error"]').waitFor();
+  boardStatus = 200;
   players = [];
   nickname = null;
   await page.reload();
+  await duelsTab.click();
   await page.getByText('No ranked duels yet.').waitFor();
   const input = page.getByLabel('Public nickname');
   await input.fill('New Ronin');

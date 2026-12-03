@@ -1,10 +1,12 @@
-# Duel leaderboard
+# Leaderboard
 
 The home page links to `/leaderboard` when the server enables the feature. Anyone can read the top ten. Campaign, quick match, and code-based rooms do not need a login. To rank, sign in with Google, choose a public nickname and explicitly opt in. Sign-out only revokes the current browser session; **Remove me from the leaderboard** hides the profile and deletes its public nickname. Opting in again restores previous ranked results under the new nickname.
 
 **Activation is blocked in this revision, even if `LEADERBOARD_ENABLED=1`.** The runtime does not initialize the ranking database pool or OAuth service. The rules below describe the intended feature and the behavior of fixtures, not a production rollout approval.
 
-## What counts
+The board opens on **Campaign · Normal** and also offers **Speed** (per level and difficulty) and **Duels**. Campaign and Speed explicitly show **unavailable**, not empty: no verifier, data endpoint, save import, or published standings exist for either. See the [Campaign and Speed verification plan](CAMPAIGN-RANKINGS.md). Duels retains the existing results contract and is the only view that reads standings in the fixtures.
+
+## What counts for Duels
 
 - Only normal server-authoritative first-to-three match completions in public quick-match rooms count. A private room, leave, disconnect, abandoned match, or shutdown without a normal completion never counts. There is no result write API for clients.
 - Both WebSocket connections must carry sessions from the configured MOVESTOP origin. Both players must be distinct accounts with sessions and uninterrupted opt-ins from before the match starts through completion. Sign in and opt in before queuing. An opt-out or sign-out at or before completion disqualifies the match. A change provably after completion does not erase a pending result, and a delayed result cannot make an opted-out player public again. See the clock policy below for borderline cases.
@@ -60,5 +62,6 @@ Session tokens are random, stored only as hashes, and sent in `__Host-`, Secure,
 ## Verification commands
 
 - `bun test tests/leaderboard.test.ts tests/leaderboard-result-queue.test.ts`: dummy RSA-signed claims, fake HTTP and result stores, deterministic room and retry checks; no listener or external services.
+- `bun test tests/campaign-rankings.test.ts`: pure ranking, filters, and async standings-state tests; no listener or external services.
 - `.github/workflows/ci.yml`, `validate_leaderboard=true`: disposable PostgreSQL 16 container on a private Docker network. Runs both numbered migrations as the owner and exercises the restricted runtime role, privacy, duplicate results across runtime connections, and same-account exclusion. The boundary fixtures check exact cutoffs and one microsecond on either side for opt-in, opt-out, session creation, sign-out, and expiry. These verify the conditional SQL only, not the runtime clock assumption. Never aim this test at shared or production data.
-- The same workflow runs `bun --no-env-file e2e/leaderboard.e2e.ts` on its own `dist/` with Playwright Chromium: narrow/wide UI, safe text rendering, and the real rematch button through the browser client and in-memory authoritative room fixture. It uses no HTTP or game listener and makes no Google requests. This does not validate real OAuth, Google branding, or production proxy/DB configuration.
+- The same workflow runs `bun --no-env-file e2e/leaderboard.e2e.ts` on its own `dist/` with Playwright Chromium: narrow/wide UI, keyboard tabs, filters, availability/empty/error states, safe text rendering, and the real rematch button through the browser client and in-memory authoritative room fixture. It uses no HTTP or game listener and makes no Google requests. This does not validate real OAuth, Google branding, or production proxy/DB configuration.
