@@ -82,6 +82,7 @@ import {
 } from './movement';
 import { CAMPAIGN_MOVE_SPEED, CAMPAIGN_PLAYER_RADIUS, CAMPAIGN_WAVE_DELAY_SECONDS, campaignTimeScale, damp } from './campaign-rules';
 import { consumeEnemySpawnGrace, ENEMY_SPAWN_GRACE_SECONDS, initialEnemyFireDelay, initialEnemyStrafe } from './enemy-activation';
+import { clearEnemySight, moveEnemyBody, seekEnemyBody, steerKitingEnemy } from './enemy-steering';
 import {
   DUEL_GRID,
   DUEL_RULES,
@@ -2377,13 +2378,11 @@ export class Game {
   }
 
   private moveEnemy(e: Enemy, dx: number, dz: number): void {
-    if (dx === 0 && dz === 0) return;
-    const r = e.def.radius;
-    moveCircle(e, dx, dz, r, this.colliders);
-    const maxX = this.halfW - 0.5 - r + 0.2;
-    const maxZ = this.halfH - 0.5 - r + 0.2;
-    e.x = clamp(e.x, -maxX, maxX);
-    e.z = clamp(e.z, -maxZ, maxZ);
+    moveEnemyBody(this.enemyArena(), e, e.def.radius, dx, dz);
+  }
+
+  private enemyArena() {
+    return { colliders: this.colliders, halfW: this.halfW, halfH: this.halfH };
   }
 
   /**
@@ -2401,32 +2400,11 @@ export class Game {
     goalX = this.player?.x,
     goalZ = this.player?.z,
   ): void {
-    if (this.nav && goalX !== undefined && goalZ !== undefined) {
-      const route = this.nav.direction(this.colliders, e.x, e.z, e.def.radius, goalX, goalZ);
-      if (route) {
-        dirX = route.x;
-        dirZ = route.z;
-      }
-    }
-    const bx = e.x;
-    const bz = e.z;
-    this.moveEnemy(e, dirX * pace * simDt, dirZ * pace * simDt);
-    if (Math.hypot(e.x - bx, e.z - bz) < 1e-4) {
-      const side = e.strafeDir;
-      this.moveEnemy(e, dirZ * side * pace * 0.85 * simDt, -dirX * side * pace * 0.85 * simDt);
-      if (Math.hypot(e.x - bx, e.z - bz) < 1e-4) e.strafeDir *= -1;
-    }
+    seekEnemyBody(this.enemyArena(), this.nav, e, e.def.radius, dirX, dirZ, pace, simDt, goalX, goalZ);
   }
 
   private hasLOS(x0: number, z0: number, x1: number, z1: number, ignore?: Collider): boolean {
-    const dx = x1 - x0;
-    const dz = z1 - z0;
-    for (const c of this.colliders) {
-      if (!c.active || c.kind === 'boss' || c === ignore) continue;
-      const t = segAABB(x0, z0, dx, dz, c.minX, c.maxX, c.minZ, c.maxZ);
-      if (t < 0.999) return false;
-    }
-    return true;
+    return clearEnemySight(this.colliders, x0, z0, x1, z1, ignore);
   }
 
   private losEnd(x0: number, z0: number, x1: number, z1: number): number {
@@ -2447,6 +2425,7 @@ export class Game {
     const windupMult = (this.loadout.skin.enemyWindupMult ?? 1) * this.difficulty.enemyWindupMult;
     // one flow field toward the player for every enemy (cheap: rebuilt only on change)
     this.nav?.update(this.colliders, p.x, p.z);
+    const arena = this.enemyArena();
     // bullets enemies may sidestep: the player's own and the ones the player parried
     const threats = this.difficulty.enemyDodge
       ? this.bullets.filter((b) => b.alive && b.owner !== 'enemy')
@@ -2604,28 +2583,7 @@ export class Game {
           this.seekEnemy(e, dirX, dirZ, reposition.speed * this.difficulty.enemySpeedMult, simDt);
         }
       } else if (kite) {
-        if (see) {
-          const perpX = dirZ;
-          const perpZ = -dirX;
-          let mx = perpX * e.def.strafe * e.strafeDir;
-          let mz = perpZ * e.def.strafe * e.strafeDir;
-          if (dist > kite.approachBeyond) {
-            mx += dirX * kite.approachSpeed;
-            mz += dirZ * kite.approachSpeed;
-          } else if (dist < kite.retreatWithin) {
-            mx -= dirX * kite.retreatSpeed;
-            mz -= dirZ * kite.retreatSpeed;
-          }
-          mx *= this.difficulty.enemySpeedMult;
-          mz *= this.difficulty.enemySpeedMult;
-          const beforeX = e.x;
-          const beforeZ = e.z;
-          this.moveEnemy(e, mx * simDt, mz * simDt);
-          if (Math.abs(e.x - beforeX) < 1e-4 && Math.abs(e.z - beforeZ) < 1e-4) e.strafeDir *= -1;
-        } else {
-          const pace = (dist > kite.seekFar ? kite.seekFarSpeed : kite.seekNearSpeed) * this.difficulty.enemySpeedMult;
-          this.seekEnemy(e, dirX, dirZ, pace, simDt);
-        }
+        steerKitingEnemy(arena, this.nav, e, p, e.def, kite, see, dist, dirX, dirZ, this.difficulty.enemySpeedMult, simDt);
       }
 
       e.fireTimer -= simDt;

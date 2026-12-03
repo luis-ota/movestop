@@ -3,13 +3,14 @@ import { arenaCollider, omitArenaCover } from './arena-colliders';
 import { CAMPAIGN_MOVE_SPEED, CAMPAIGN_PLAYER_RADIUS, CAMPAIGN_WAVE_DELAY_SECONDS, campaignStars, campaignTimeScale, damp } from './campaign-rules';
 import { enemyHpFor, getDifficulty, playerMaxHpFor, startingAmmoFor } from './difficulty';
 import { consumeEnemySpawnGrace, ENEMY_SPAWN_GRACE_SECONDS, initialEnemyFireDelay, initialEnemyStrafe } from './enemy-activation';
+import { clearEnemySight, steerKitingEnemy } from './enemy-steering';
 import { ENEMY_DEFS, expandLevel, LEVELS } from './levels';
 import { moveCircle, segAABB, type Box, type Point } from './movement';
 import { NavGrid } from './navigation';
 import { createSpawnRandom, FLOOR_GLYPHS, selectSpawnCell } from './spawn';
 
 export const LEVEL_ONE_EXPERIMENT = Object.freeze({
-  id: 'level-one-headless-poc-v2', level: 1, difficulty: 'normal', seed: 0x17_01,
+  id: 'level-one-headless-poc-v3', level: 1, difficulty: 'normal', seed: 0x17_01,
   tickRate: 60, maxTicks: 3600, maxProjectiles: 96, baseHp: 1, upgrades: 0,
 } as const);
 const rules = LEVEL_ONE_EXPERIMENT;
@@ -30,6 +31,7 @@ const walls = cells.flatMap(cell => {
   if (cell.tile === 'R') return [arenaCollider('rock', cell.x, cell.z)];
   return [];
 });
+const arena = { colliders: walls, halfW: halfWidth, halfH: halfHeight };
 
 export interface LevelOneIntent { moveX: number; moveZ: number; aimX: number; aimZ: number; fire: boolean }
 export type LevelOneOutcome = { kind: 'clear'; ticks: number; elapsedMs: number; stars: 1 | 2 | 3 }
@@ -102,10 +104,12 @@ export function createLevelOneExperiment(options?: Readonly<{ projectileLimitFor
   }
 
   function updateEnemies(worldDt: number) {
+    nav.update(walls, player.x, player.z);
     for (const enemy of enemies) {
       if (!enemy.hp || outcome || consumeEnemySpawnGrace(enemy, worldDt)) continue;
       const dx = player.x - enemy.x, dz = player.z - enemy.z;
-      const sees = Math.hypot(dx, dz) <= gunner.sightRange && wallTime(enemy.x, enemy.z, dx, dz, walls) === Infinity;
+      const dist = Math.hypot(dx, dz) || 1e-6;
+      const sees = clearEnemySight(walls, enemy.x, enemy.z, player.x, player.z) && dist < gunner.sightRange;
       if (enemy.windup >= 0) {
         if (!sees) { enemy.windup = -1; enemy.cooldown = 0.5; continue; }
         enemy.windup -= worldDt;
@@ -115,9 +119,13 @@ export function createLevelOneExperiment(options?: Readonly<{ projectileLimitFor
           shoot(enemy, enemy.angle + (combat.next() - 0.5) * gunner.spread * 2,
             gunner.bulletSpeed * difficulty.enemyBulletSpeedMult, 0.45, false);
         }
-      } else if ((enemy.cooldown -= worldDt) <= 0 && sees) {
-        enemy.angle = Math.atan2(dx, dz);
-        enemy.windup = gunner.windup * difficulty.enemyWindupMult;
+      } else {
+        if (gunner.kite) steerKitingEnemy(arena, nav, enemy, player, gunner, gunner.kite,
+          sees, dist, dx / dist, dz / dist, difficulty.enemySpeedMult, worldDt);
+        if ((enemy.cooldown -= worldDt) <= 0 && sees) {
+          enemy.angle = Math.atan2(dx, dz);
+          enemy.windup = gunner.windup * difficulty.enemyWindupMult;
+        }
       }
     }
   }

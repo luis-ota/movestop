@@ -47,6 +47,11 @@ try {
   const startup = ({ x, z, hp, cooldown, strafeDir, grace }: typeof initial.enemies[number]) => ({ x, z, hp, cooldown, strafeDir, grace });
   assert.deepEqual(initial.enemies.map(startup), initialPrototype.enemies.map(startup), 'Seeded gunner initialization agrees');
   assert.ok(firstMove.player.z < initial.player.z, 'Movement comes from the real Game input path');
+  assert.equal(first.samples[48].enemies.length, prototype[48].enemies.length);
+  for (const [i, enemy] of first.samples[48].enemies.entries()) {
+    const other = prototype[48].enemies[i];
+    assert.ok(Math.hypot(enemy.x - other.x, enemy.z - other.z) < 1e-8, `Gunner ${i + 1} shares the tick-48 steering checkpoint`);
+  }
   assert.notEqual(report.first, null, 'The known-divergent prototype must not be reported as equivalent');
   console.log(JSON.stringify({ result: 'divergence observed, not parity', inputTicks: inputs.length,
     browserStarsUsingWorldTime: first.stars, ...report }));
