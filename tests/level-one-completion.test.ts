@@ -1,8 +1,7 @@
 import { expect, test } from 'bun:test';
 import { arenaCollider } from '../src/game/arena-colliders';
-import { createLevelOneExperiment } from '../src/game/headless-level-one';
 import { NavGrid } from '../src/game/navigation';
-import { completionIntent, completionReport, EMPTY_FIRE_TRACE } from './support/level-one-completion';
+import { assertEmptyFireTrace, completionIntent, completionReport, EMPTY_FIRE_TRACE } from './support/level-one-completion';
 import { canonicalLevelOneTrace, capturePrototype, type TraceSample } from './support/level-one-trace';
 
 const initial = (): TraceSample => capturePrototype([]).samples[0];
@@ -65,10 +64,21 @@ test('stationary held fire exhausts ammunition and observes the dry-fire boundar
   expect(replay.samples[105].player.ammo).toBe(0);
   expect(replay.samples.at(-1)).toMatchObject({ tick: 150, wave: 1, kills: 0, outcome: null, player: { ammo: 0 } });
   expect(replay.outcome).toBeNull();
-  const game = createLevelOneExperiment();
-  for (const [i, input] of EMPTY_FIRE_TRACE.entries()) {
-    game.tick(input);
-    if (i + 1 === 118 || i + 1 === 132) expect(game.snapshot().player.fireCd).toBe(0.22);
-    if (i + 1 === 131) expect(game.snapshot().player.fireCd).toBeCloseTo(0.22 - 13 / 60, 12);
+  assertEmptyFireTrace(replay.samples);
+});
+
+test('dry-fire validation rejects exhaustion alone, premature terminal results, and missing resets', () => {
+  const { samples } = capturePrototype(EMPTY_FIRE_TRACE);
+  expect(() => assertEmptyFireTrace(samples.slice(0, 106))).toThrow('Expected all 150 held-fire ticks');
+  const earlyDeath = structuredClone(samples);
+  earlyDeath[110].outcome = 'death';
+  expect(() => assertEmptyFireTrace(earlyDeath)).toThrow('without a terminal result');
+  for (const tick of [118, 131, 132]) {
+    const missing = structuredClone(samples);
+    missing[tick].player.fireCd = NaN;
+    expect(() => assertEmptyFireTrace(missing)).toThrow(`cooldown evidence at tick ${tick}`);
   }
+  const spawned = structuredClone(samples);
+  spawned[118].projectiles.push({ ...spawned[117].projectiles[0] });
+  expect(() => assertEmptyFireTrace(spawned)).toThrow('Unexpected projectile');
 });

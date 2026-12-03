@@ -3,11 +3,44 @@ import type { LevelOneIntent, LevelOneOutcome } from '../../src/game/headless-le
 import type { Box } from '../../src/game/movement';
 import type { NavGrid } from '../../src/game/navigation';
 import { projectLevelOneScore } from '../../src/game/ranked-level-one-score';
-import type { TraceSample } from './level-one-trace';
+import { TRACE_DT, type TraceSample } from './level-one-trace';
 
 export const COMPLETION_TRACE_CAP = 1800;
 export const EMPTY_FIRE_TRACE = Object.freeze(Array.from({ length: 150 }, () =>
   Object.freeze({ moveX: 0, moveZ: 0, aimX: 0, aimZ: -1, fire: true })));
+
+/** Validate observed dry-fire evidence, not just the final ammunition count. */
+export function assertEmptyFireTrace(samples: readonly TraceSample[]): void {
+  if (samples.length !== EMPTY_FIRE_TRACE.length + 1 ||
+      samples.some((sample, tick) => sample.tick !== tick || sample.outcome !== null)) {
+    throw new Error('Expected all 150 held-fire ticks without a terminal result');
+  }
+  const exhausted = samples[105];
+  if (samples[104].player.ammo !== 1 || exhausted.player.ammo !== 0) {
+    throw new Error('Expected the last round to be spent at tick 105');
+  }
+  // With the world clock stopped, a newly spawned projectile cannot move,
+  // collide, or expire during these ticks. Check the entire collection.
+  const projectiles = JSON.stringify(exhausted.projectiles);
+  for (const sample of samples.slice(106)) {
+    if (sample.worldSeconds !== exhausted.worldSeconds || sample.player.ammo !== 0 ||
+        sample.playerShots !== exhausted.playerShots || JSON.stringify(sample.projectiles) !== projectiles) {
+      throw new Error(`Unexpected projectile, ammo or world-clock change after exhaustion at tick ${sample.tick}`);
+    }
+  }
+  function cooldown(tick: number, expected: number) {
+    const actual = samples[tick].player.fireCd;
+    if (!Number.isFinite(actual) || Math.abs(actual - expected) > 1e-12) {
+      throw new Error(`Expected dry-fire cooldown evidence at tick ${tick}: ${actual} versus ${expected}`);
+    }
+  }
+  if (!(samples[117].player.fireCd > 0 && samples[117].player.fireCd < 1e-12)) {
+    throw new Error('Expected a positive rounding remainder before the first dry fire at tick 118');
+  }
+  cooldown(118, 0.22);
+  cooldown(131, 0.22 - 13 * TRACE_DT);
+  cooldown(132, 0.22);
+}
 type Cover = Box & { kind: string };
 
 /** Fixture-only controller; reads geometry and emits ordinary movement/aim/fire. */

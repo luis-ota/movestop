@@ -46,9 +46,9 @@ function runComparisonTrace(request: BrowserTraceRequest) {
     game.beginPlay();
     const authorNav = request.kind === 'completion-author' ? new NavGrid(probe.level.grid[0].length, probe.level.grid.length) : null;
     function sample(tick: number): TraceSample {
-      const { x, z, hp, ammo } = probe.player;
+      const { x, z, hp, ammo, fireCd } = probe.player;
       const state = game.getState();
-      return { tick, wave: probe.waveIndex + 1, kills: probe.kills, player: { x, z, hp, ammo },
+      return { tick, wave: probe.waveIndex + 1, kills: probe.kills, player: { x, z, hp, ammo, fireCd },
         enemies: probe.enemies.filter(e => e.alive).map(e => ({ x: e.x, z: e.z, hp: e.hp,
           cooldown: e.fireTimer, windup: e.windup, strafeDir: e.strafeDir, grace: e.grace })),
         playerShots: probe.bullets.filter(b => b.alive && b.owner === 'player').length,

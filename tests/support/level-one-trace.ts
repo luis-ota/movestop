@@ -11,7 +11,7 @@ export interface TraceSample {
   tick: number;
   wave: number;
   kills: number;
-  player: Point & { hp: number; ammo: number };
+  player: Point & { hp: number; ammo: number; fireCd: number };
   enemies: Array<Point & { hp: number; cooldown: number; windup: number; strafeDir: number; grace: number }>;
   playerShots: number;
   enemyShots: number;
@@ -40,8 +40,8 @@ export function capturePrototype(inputs: ReadonlyArray<Readonly<LevelOneIntent>>
   let worldSeconds = 0;
   function sample(): TraceSample {
     const s = game.snapshot();
-    const { x, z, hp, ammo } = s.player;
-    return { tick: s.tick, wave: s.wave, kills: s.kills, player: { x, z, hp, ammo },
+    const { x, z, hp, ammo, fireCd } = s.player;
+    return { tick: s.tick, wave: s.wave, kills: s.kills, player: { x, z, hp, ammo, fireCd },
       enemies: s.enemies.filter(e => e.hp > 0).map(({ x, z, hp, cooldown, windup, strafeDir, grace }) =>
         ({ x, z, hp, cooldown, windup, strafeDir, grace })),
       playerShots: s.bullets.filter(b => b.player).length, enemyShots: s.bullets.filter(b => !b.player).length,

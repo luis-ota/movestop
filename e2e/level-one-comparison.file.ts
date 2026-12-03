@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { canonicalLevelOneTrace, capturePrototype, compareLevelOneTraces, replayPrototype } from '../tests/support/level-one-trace';
-import { COMPLETION_TRACE_CAP, completionReport, EMPTY_FIRE_TRACE } from '../tests/support/level-one-completion';
+import { assertEmptyFireTrace, COMPLETION_TRACE_CAP, completionReport, EMPTY_FIRE_TRACE } from '../tests/support/level-one-completion';
 import type { BrowserLevelOneTrace, BrowserTraceRequest } from './level-one-comparison.fixture';
 
 const args = Bun.argv.slice(2);
@@ -50,7 +50,7 @@ try {
   const [initial, firstMove] = first.samples;
   const initialPrototype = prototype[0];
   assert.ok(first.samples.length >= 61, 'The browser must execute the opening movement segment');
-  assert.deepEqual(initial.player, { x: initialPrototype.player.x, z: initialPrototype.player.z, hp: 2, ammo: 9 });
+  assert.deepEqual(initial.player, { x: initialPrototype.player.x, z: initialPrototype.player.z, hp: 2, ammo: 9, fireCd: 0 });
   const startup = ({ x, z, hp, cooldown, strafeDir, grace }: typeof initial.enemies[number]) => ({ x, z, hp, cooldown, strafeDir, grace });
   assert.deepEqual(initial.enemies.map(startup), initialPrototype.enemies.map(startup), 'Seeded gunner initialization agrees');
   assert.ok(firstMove.player.z < initial.player.z, 'Movement comes from the real Game input path');
@@ -75,9 +75,14 @@ try {
 
   const emptyBrowser = await capture({ kind: 'completion-replay', inputs: EMPTY_FIRE_TRACE });
   const emptyHeadless = capturePrototype(EMPTY_FIRE_TRACE);
+  const dryFireCheckpoints = (samples: typeof emptyBrowser.samples) => [105, 117, 118, 131, 132, 150]
+    .map(tick => samples[tick] && { tick, ammo: samples[tick].player.ammo, fireCd: samples[tick].player.fireCd,
+      projectiles: samples[tick].projectiles.length });
   console.log(JSON.stringify({ trace: 'stationary held fire through empty ammo', inputTicks: EMPTY_FIRE_TRACE.length,
+    dryFireCheckpoints: { browser: dryFireCheckpoints(emptyBrowser.samples), prototype: dryFireCheckpoints(emptyHeadless.samples) },
     comparison: compareLevelOneTraces(emptyBrowser.samples, emptyHeadless.samples),
     completion: completionReport(emptyBrowser.samples, emptyBrowser.stars, emptyHeadless.samples, emptyHeadless.outcome) }));
-  assert.equal(emptyBrowser.samples.at(-1)?.player.ammo, 0, 'The browser fixture must exhaust ammunition');
-  assert.equal(emptyHeadless.samples.at(-1)?.player.ammo, 0, 'The prototype fixture must exhaust ammunition');
+  assert.deepEqual(emptyBrowser.inputs, EMPTY_FIRE_TRACE);
+  assertEmptyFireTrace(emptyBrowser.samples);
+  assertEmptyFireTrace(emptyHeadless.samples);
 } finally { await browser.close(); }
