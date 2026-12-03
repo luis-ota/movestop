@@ -59,6 +59,23 @@ jobs:
         timeout-minutes: 5
         run: bun test
 
+      - name: Compare Level 1 traces offline
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        timeout-minutes: 7
+        run: |
+          set -euo pipefail
+          bun_path="$(command -v bun)"
+          browsers="$RUNNER_TEMP/movestop-chromium"
+          PLAYWRIGHT_BROWSERS_PATH="$browsers" bun ./node_modules/playwright/cli.js install --with-deps chromium
+          scratch="$(mktemp -d "$RUNNER_TEMP/movestop-trace.XXXXXX")"
+          trap 'rmdir "$scratch" 2>/dev/null || true' EXIT
+          # PID namespace teardown also terminates Chromium descendants on timeout.
+          timeout --signal=TERM --kill-after=10s 180s \
+            sudo unshare --net --pid --fork --mount-proc --kill-child=SIGKILL \
+            runuser -u "$(id -un)" -- env -i PATH=/usr/bin:/bin HOME="$scratch" TMPDIR="$scratch" \
+            PLAYWRIGHT_BROWSERS_PATH="$browsers" \
+            "$bun_path" --no-env-file e2e/level-one-comparison.file.ts
+
       - name: Leaderboard integration (isolated PostgreSQL 16)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.validate_leaderboard }}
         timeout-minutes: 5
