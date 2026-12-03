@@ -234,23 +234,31 @@ jobs:
           echo "tag do app confirmada: $GITHUB_SHA"
 
       - name: Verificar a URL real
-        timeout-minutes: 5
+        timeout-minutes: 12
         run: |
           set -euo pipefail
-          for i in $(seq 1 12); do
-            health=$(curl -sS -o /tmp/health.json -w '%{http_code}' --max-time 10 "$SITE_URL/healthz" || echo 000)
+          # Coolify removes the old container after the new one is serving, so
+          # the proxy can answer 502 for a couple of minutes. Require the site
+          # to stay healthy for three consecutive samples instead of one.
+          boas=0
+          for i in $(seq 1 60); do
+            health=$(curl -sS -o /tmp/health.json -w '%{http_code}' --max-time 5 "$SITE_URL/healthz" || echo 000)
             ok=$(jq -r '.ok // false' /tmp/health.json 2>/dev/null || echo false)
             commit=$(jq -r '.commit // "unknown"' /tmp/health.json 2>/dev/null || echo unknown)
-            home=$(curl -sS -o /tmp/home.html -w '%{http_code}' --max-time 10 "$SITE_URL/" || echo 000)
-            echo "[$i/12] /healthz => $health ok=$ok commit=$commit"
-            echo "[$i/12] / => $home"
+            home=$(curl -sS -o /tmp/home.html -w '%{http_code}' --max-time 5 "$SITE_URL/" || echo 000)
             if [ "$health" = "200" ] && [ "$ok" = "true" ] \
               && { [ "$commit" = "$GITHUB_SHA" ] || [ "$commit" = "unknown" ]; } \
               && [ "$home" = "200" ] && grep -qi "MOVESTOP" /tmp/home.html; then
+              boas=$((boas + 1))
+            else
+              boas=0
+            fi
+            echo "[$i/60] /healthz => $health ok=$ok commit=$commit | / => $home | estável=$boas/3"
+            if [ "$boas" -ge 3 ]; then
               echo "deploy verificado: https://movestop.wired.rs ($commit)"
               exit 0
             fi
             sleep 5
           done
-          echo "a URL real não respondeu com o bundle do MOVESTOP"
+          echo "a URL real não ficou estável com o bundle do MOVESTOP"
           exit 1
