@@ -63,7 +63,13 @@ function circleTime(bullet: Projectile, dx: number, dz: number, target: Point, r
 }
 
 /** One input per tick, no wall clock, frame state, transcript, save or score input. */
-export function createLevelOneExperiment() {
+export function createLevelOneExperiment(options?: Readonly<{ projectileLimitForTest: number }>) {
+  // Offline fixtures may lower the limit to exercise overflow. Capture it once;
+  // neither tick inputs nor later edits to the options can change it.
+  const projectileLimit = options?.projectileLimitForTest ?? rules.maxProjectiles;
+  if (!Number.isInteger(projectileLimit) || projectileLimit < 1 || projectileLimit > rules.maxProjectiles) {
+    throw new RangeError('Projectile limit must be a positive integer within the ruleset budget');
+  }
   const spawnRandom = createSpawnRandom(rules.seed);
   const combat = createSpawnRandom(rules.seed ^ 0xa168);
   const nav = new NavGrid(cols, rows);
@@ -86,7 +92,7 @@ export function createLevelOneExperiment() {
   }
 
   function shoot(from: Point, angle: number, speed: number, margin: number, player: boolean) {
-    if (bullets.length >= rules.maxProjectiles) {
+    if (bullets.length >= projectileLimit) {
       outcome = { kind: 'budget-exceeded', ticks: tick };
       return;
     }

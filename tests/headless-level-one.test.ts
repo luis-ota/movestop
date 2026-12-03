@@ -86,3 +86,20 @@ test('movement normalizes extreme finite input and projectile state stays bounde
   expect(extreme.snapshot()).toEqual(bounded.snapshot());
   expect([30, 30.001, 48, 48.001].map(seconds => campaignStars(seconds, 30))).toEqual([3, 2, 2, 1]);
 });
+
+test('exhausting the projectile budget ends the attempt without a clear or stars', () => {
+  const game = createLevelOneExperiment(Object.freeze({ projectileLimitForTest: 1 }));
+  const fire = { ...idle, aimZ: 1, fire: true };
+  // Standing still keeps the first shot in flight while the fire cooldown runs.
+  for (let tick = 1; tick <= 12; tick++) expect(game.tick(fire)).toBeNull();
+  expect(game.snapshot().bullets).toHaveLength(1);
+
+  const result = game.tick(fire);
+  expect(result).toEqual({ kind: 'budget-exceeded', ticks: 13 });
+  const terminal = game.snapshot();
+  expect(terminal.outcome).toEqual(result);
+  expect(terminal.bullets).toHaveLength(1);
+  expect(game.tick({ ...fire, moveZ: 1 })).toEqual(result);
+  expect(game.snapshot()).toEqual(terminal);
+  expect(LEVEL_ONE_EXPERIMENT.maxProjectiles).toBe(96);
+});
