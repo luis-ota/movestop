@@ -54,8 +54,10 @@ test('enemy projectiles can end the attempt without stars or a clear', () => {
   let result = null;
   for (let i = 0; !result && i < 650; i++) {
     const { player, enemies } = game.snapshot();
-    result = game.tick({ ...idle, moveX: i < 130 ? 0 : enemies[0].x - player.x,
-      moveZ: i < 130 ? -1 : enemies[0].z - player.z });
+    const x = i < 130 ? 0 : enemies[0].x - player.x;
+    const z = i < 130 ? -1 : enemies[0].z - player.z;
+    const length = Math.hypot(x, z) || 1;
+    result = game.tick({ ...idle, moveX: x / length, moveZ: z / length });
   }
   expect(result).toEqual({ kind: 'death', ticks: 434 });
   expect(game.snapshot().player.hp).toBe(0);

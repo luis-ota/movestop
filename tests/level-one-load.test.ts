@@ -4,16 +4,15 @@ import { assertBrowserProjectileDeath, levelOneDeathInputs } from './support/lev
 import { interleaveLevelOne, LEVEL_ONE_LOAD_LIMITS } from './support/level-one-load';
 import { capturePrototype } from './support/level-one-trace';
 
-test('concurrent offline attempts reproduce solo checkpoints and fail without a score', () => {
+test('concurrent offline attempts reproduce solo checkpoints', () => {
   const inputs = levelOneDeathInputs();
   expect(inputs).toHaveLength(434);
   expect(inputs.every(input => !input.fire && Math.hypot(input.moveX, input.moveZ) <= 1 + 1e-12)).toBe(true);
-  const death = interleaveLevelOne([[...inputs, ...EMPTY_FIRE_TRACE]]).results[0];
-  expect(death).toMatchObject({ ticks: 434, outcome: { kind: 'death', ticks: 434 } });
-  expect(death.outcome).not.toHaveProperty('stars');
+  const noFire = interleaveLevelOne([inputs]).results[0];
+  expect(noFire).toMatchObject({ ticks: 434, outcome: null });
   const dry = interleaveLevelOne([EMPTY_FIRE_TRACE]).results[0];
-  expect(interleaveLevelOne([inputs, EMPTY_FIRE_TRACE, inputs]).results).toEqual([death, dry, death]);
-  expect(interleaveLevelOne([EMPTY_FIRE_TRACE, inputs]).results).toEqual([dry, death]);
+  expect(interleaveLevelOne([inputs, EMPTY_FIRE_TRACE, inputs]).results).toEqual([noFire, dry, noFire]);
+  expect(interleaveLevelOne([EMPTY_FIRE_TRACE, inputs]).results).toEqual([dry, noFire]);
 });
 
 test('offline workload rejects unbounded input and attempt counts before running', () => {
@@ -25,11 +24,13 @@ test('offline workload rejects unbounded input and attempt counts before running
 
 test('the browser death guard requires zero HP and one lethal projectile observation at the terminal tick', () => {
   // Exercise the guard only; synthetic observations do not constitute browser proof.
-  const { samples } = capturePrototype(levelOneDeathInputs());
-  const last = samples.at(-1)!;
+  const { samples: unfinished } = capturePrototype(levelOneDeathInputs());
+  const end = unfinished.at(-1)!;
+  const last = { ...end, outcome: 'death', player: { ...end.player, hp: 0 } };
+  const samples = [...unfinished.slice(0, -1), last];
   const projectile = { source: 'enemy-projectile', tick: last.tick } as const;
   expect(() => assertBrowserProjectileDeath(samples, [projectile])).not.toThrow();
-  expect(() => assertBrowserProjectileDeath(samples.slice(0, -1), [])).toThrow('browser death with zero HP');
+  expect(() => assertBrowserProjectileDeath(unfinished, [])).toThrow('browser death with zero HP');
   expect(() => assertBrowserProjectileDeath([{ ...last, player: { ...last.player, hp: 1 } }], [projectile]))
     .toThrow('browser death with zero HP');
   expect(() => assertBrowserProjectileDeath(samples, [])).toThrow('lethal browser damage transition');
@@ -37,4 +38,19 @@ test('the browser death guard requires zero HP and one lethal projectile observa
     .toThrow('lethal browser damage transition');
   expect(() => assertBrowserProjectileDeath(samples, [{ ...projectile, tick: last.tick - 1 }]))
     .toThrow('lethal browser damage transition');
+});
+
+test('the frozen no-fire trace matches the recorded browser dead-zone checkpoint', () => {
+  const inputs = levelOneDeathInputs();
+  expect(new Bun.CryptoHasher('sha256').update(JSON.stringify(inputs)).digest('hex'))
+    .toBe('2d004c227507b04d7fa90cb47a53583c95fd6ceebd12f1be62104caeb05133ec');
+  expect(Math.hypot(inputs[273].moveX, inputs[273].moveZ)).toBeGreaterThan(0.12);
+  expect(Math.hypot(inputs[274].moveX, inputs[274].moveZ)).toBeLessThan(0.12);
+  const { samples } = capturePrototype(inputs);
+  expect(samples[274].worldSeconds).toBeCloseTo(4.467800074959843, 12);
+  expect(samples[275].worldSeconds).toBeCloseTo(4.482145207900261, 12);
+  expect(samples[275].player.z).toBeCloseTo(-4.126282582348923, 12);
+  expect(samples[275].projectiles[0].life).toBeCloseTo(2.418988200393103, 12);
+  expect(samples.at(-1)).toMatchObject({ tick: 434, outcome: null, player: { hp: 1 } });
+  expect(samples.at(-1)!.worldSeconds).toBeCloseTo(4.570245686884609, 12);
 });

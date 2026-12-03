@@ -10,12 +10,12 @@ import { enemyShotAngle, ENEMY_SHOT_OFFSET } from './enemy-shot';
 import { enemyDropsAmmo } from './ammo-drop';
 import { separateEnemyPair } from './enemy-separation';
 import { ENEMY_DEFS, expandLevel, LEVELS } from './levels';
-import { moveCircle, segAABB, type Box, type Point } from './movement';
+import { analogMoveVector, moveCircle, segAABB, type Box, type Point } from './movement';
 import { NavGrid } from './navigation';
 import { createSpawnRandom, FLOOR_GLYPHS, selectSpawnCell } from './spawn';
 
 export const LEVEL_ONE_EXPERIMENT = Object.freeze({
-  id: 'level-one-headless-poc-v7', level: 1, difficulty: 'normal', seed: 0x17_01,
+  id: 'level-one-headless-poc-v8', level: 1, difficulty: 'normal', seed: 0x17_01,
   tickRate: LEVEL_ONE_SCORE_RULES.tickRate, maxTicks: LEVEL_ONE_SCORE_RULES.maxTicks, maxProjectiles: 96, baseHp: 1, upgrades: 0,
 } as const);
 const rules = LEVEL_ONE_EXPERIMENT;
@@ -184,7 +184,8 @@ export function createLevelOneExperiment(options?: Readonly<{ projectileLimitFor
     tick(input: LevelOneIntent): LevelOneOutcome | null {
       if (outcome) return { ...outcome };
       tick++;
-      const move = direction(input.moveX, input.moveZ, false);
+      const boundedMove = direction(input.moveX, input.moveZ, false);
+      const move = analogMoveVector(boundedMove.x, boundedMove.z);
       const aim = direction(input.aimX, input.aimZ, true);
       scale = campaignTimeScale(scale, move.x !== 0 || move.z !== 0 ? 1 : 0, dt);
       player.fireCd = advanceCampaignFireCooldown(player.fireCd, dt);

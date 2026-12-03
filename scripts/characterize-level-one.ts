@@ -11,7 +11,6 @@ const traces = [canonicalLevelOneTrace(), EMPTY_FIRE_TRACE, levelOneDeathInputs(
 const workloads = Array.from({ length: count }, (_, i) => traces[i % traces.length]);
 const fingerprint = (value: unknown) => new Bun.CryptoHasher('sha256').update(JSON.stringify(value)).digest('hex');
 const solo = traces.map(trace => interleaveLevelOne([trace]).results[0]);
-assert.equal(solo[2].outcome?.kind, 'death');
 
 console.log(JSON.stringify({ bun: Bun.version, platform: process.platform, architecture: process.arch,
   attempts: count, limits: LEVEL_ONE_LOAD_LIMITS,
