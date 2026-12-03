@@ -1,8 +1,8 @@
-import { createLevelOneScheduler } from './level-one-scheduler';
+import { createLevelOneScheduler, type ObserveLevelOneTick } from './level-one-scheduler';
 
 /** Offline ingress harness. No timers, transport, credentials or real sessions. */
-export function createLevelOneIngress() {
-  const scheduler = createLevelOneScheduler();
+export function createLevelOneIngress(observeTick?: ObserveLevelOneTick) {
+  const scheduler = createLevelOneScheduler(observeTick);
   const owners = new Map<number, symbol>();
   let nowUs = 0;
 

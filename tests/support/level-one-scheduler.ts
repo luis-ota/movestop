@@ -13,6 +13,7 @@ type Attempt = {
 type AbortReason = 'disconnect' | 'clock-lag' | 'missing-input';
 type Result = { id: number; ticks: number; verdict: LevelOneOutcome['kind'] | AbortReason;
   score: ReturnType<typeof projectLevelOneScore> };
+export type ObserveLevelOneTick = (id: number, snapshot: ReturnType<Attempt['game']['snapshot']>) => void;
 
 function normalizedIntent(raw: unknown): Readonly<LevelOneIntent> | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -25,7 +26,7 @@ function normalizedIntent(raw: unknown): Readonly<LevelOneIntent> | null {
 }
 
 /** Test-only scheduler; its caller owns the monotonic clock and connection lifecycle. */
-export function createLevelOneScheduler() {
+export function createLevelOneScheduler(observeTick?: ObserveLevelOneTick) {
   const active = new Map<number, Attempt>();
   let nextId = 1;
   let nowUs = 0;
@@ -85,6 +86,7 @@ export function createLevelOneScheduler() {
           }
           a.ticks = tick;
           const outcome = a.game.tick(input ?? NEUTRAL);
+          observeTick?.(id, a.game.snapshot());
           if (outcome) {
             results.push(finish(id, a, outcome.kind, outcome));
             break;
