@@ -15,7 +15,7 @@ import { NavGrid } from './navigation';
 import { createSpawnRandom, FLOOR_GLYPHS, selectSpawnCell } from './spawn';
 
 export const LEVEL_ONE_EXPERIMENT = Object.freeze({
-  id: 'level-one-headless-poc-v9', level: 1, difficulty: 'normal', seed: 0x17_01,
+  id: 'level-one-headless-poc-v10', level: 1, difficulty: 'normal', seed: 0x17_01,
   tickRate: LEVEL_ONE_SCORE_RULES.tickRate, maxTicks: LEVEL_ONE_SCORE_RULES.maxTicks, maxProjectiles: 96, baseHp: 1, upgrades: 0,
 } as const);
 const rules = LEVEL_ONE_EXPERIMENT;
@@ -41,8 +41,8 @@ const arena = { colliders: walls, halfW: halfWidth, halfH: halfHeight };
 export interface LevelOneIntent { moveX: number; moveZ: number; aimX: number; aimZ: number; fire: boolean }
 export type LevelOneOutcome = { kind: 'clear'; ticks: number; elapsedMs: number; stars: 1 | 2 | 3 }
   | { kind: 'death' | 'timeout' | 'budget-exceeded'; ticks: number };
-interface Gunner extends Point { hp: number; cooldown: number; windup: number; angle: number; strafeDir: number; grace: number }
-interface Projectile extends Point { vx: number; vz: number; life: number; player: boolean }
+interface Gunner extends Point { id: number; hp: number; cooldown: number; windup: number; angle: number; strafeDir: number; grace: number }
+interface Projectile extends Point { vx: number; vz: number; life: number; player: boolean; shooterId?: number }
 
 function aimDirection(x: number, z: number): Point {
   if (!Number.isFinite(x) || !Number.isFinite(z)) return { x: 0, z: 0 };
@@ -92,6 +92,7 @@ export function createLevelOneExperiment(options?: Readonly<{ projectileLimitFor
   let outcome: LevelOneOutcome | null = null;
   let enemies: Gunner[] = [], bullets: Projectile[] = [];
   let ammoPickups: Point[] = [];
+  let nextEnemyId = 0;
 
   function spawnWave() {
     nav.update(walls, player.x, player.z);
@@ -100,18 +101,18 @@ export function createLevelOneExperiment(options?: Readonly<{ projectileLimitFor
         isFloor: cell => FLOOR_GLYPHS.includes(level.grid[cell.row][cell.col]),
         isReachable: cell => Number.isFinite(nav.distanceAt(nav.cellOf(cell.x, cell.z))),
       }) ?? { x: spawn.at[1] - halfWidth, z: spawn.at[0] - halfHeight };
-      return { x: pos.x, z: pos.z, hp: enemyHpFor('gunner', rules.difficulty), cooldown: initialEnemyFireDelay(combat.next()),
+      return { id: nextEnemyId++, x: pos.x, z: pos.z, hp: enemyHpFor('gunner', rules.difficulty), cooldown: initialEnemyFireDelay(combat.next()),
         strafeDir: initialEnemyStrafe(combat.next()), grace: ENEMY_SPAWN_GRACE_SECONDS, windup: -1, angle: 0 };
     });
   }
 
-  function shoot(from: Point, angle: number, speed: number, margin: number, player: boolean) {
+  function shoot(from: Point, angle: number, speed: number, margin: number, player: boolean, shooterId?: number) {
     if (bullets.length >= projectileLimit) {
       outcome = { kind: 'budget-exceeded', ticks: tick };
       return;
     }
     const x = Math.sin(angle), z = Math.cos(angle);
-    bullets.push({ x: from.x + x * margin, z: from.z + z * margin, vx: x * speed, vz: z * speed, life: 4, player });
+    bullets.push({ x: from.x + x * margin, z: from.z + z * margin, vx: x * speed, vz: z * speed, life: 4, player, shooterId });
   }
 
   function updateEnemies(worldDt: number) {
@@ -128,7 +129,7 @@ export function createLevelOneExperiment(options?: Readonly<{ projectileLimitFor
           enemy.windup = -1;
           // Match the browser's release draw before it rolls the next cooldown.
           shoot(enemy, enemyShotAngle(enemy, player, gunner.lead, gunner.spread, combat.next()),
-            gunner.bulletSpeed * level.speedScale * difficulty.enemyBulletSpeedMult, ENEMY_SHOT_OFFSET, false);
+            gunner.bulletSpeed * level.speedScale * difficulty.enemyBulletSpeedMult, ENEMY_SHOT_OFFSET, false, enemy.id);
           enemy.cooldown = gunner.fireEvery * difficulty.enemyFireMult + combat.next() * 0.7;
         }
       } else {
@@ -139,6 +140,15 @@ export function createLevelOneExperiment(options?: Readonly<{ projectileLimitFor
           enemy.windup = gunner.windup * difficulty.enemyWindupMult;
         }
       }
+    }
+  }
+
+  function damageGunner(victim: Gunner) {
+    if (--victim.hp !== 0) return;
+    kills++;
+    // At most one pickup per authored gunner; its decision shares the combat stream.
+    if (enemyDropsAmmo('gunner', difficulty.ammoDropMult, combat.next, level)) {
+      ammoPickups.push({ x: victim.x, z: victim.z });
     }
   }
 
@@ -157,22 +167,32 @@ export function createLevelOneExperiment(options?: Readonly<{ projectileLimitFor
           if (hit < nearest) { nearest = hit; victim = enemy; }
         }
         if (victim) {
-          if (--victim.hp === 0) {
-            kills++;
-            // At most one pickup per authored gunner; unlike visual phase, the
-            // drop decision shares the combat stream with firing and spawning.
-            if (enemyDropsAmmo('gunner', difficulty.ammoDropMult, combat.next, level)) {
-              ammoPickups.push({ x: victim.x, z: victim.z });
+          damageGunner(victim);
+          return false;
+        }
+      } else {
+        // Game checks friendly fire in enemy order before testing the player.
+        // Match its projected-distance test here, without changing other hits.
+        if (Math.abs(dx) >= 1e-9 || Math.abs(dz) >= 1e-9) {
+          const len2 = dx * dx + dz * dz;
+          for (const enemy of enemies) {
+            if (!enemy.hp || enemy.id === bullet.shooterId) continue;
+            const t = len2 < 1e-9 ? 0 : Math.max(0, Math.min(1,
+              ((enemy.x - bullet.x) * dx + (enemy.z - bullet.z) * dz) / len2));
+            if (t > wall) continue;
+            if (Math.hypot(bullet.x + dx * t - enemy.x, bullet.z + dz * t - enemy.z) <= gunner.radius + 0.05) {
+              damageGunner(enemy);
+              return false;
             }
+          }
+        }
+        if (circleTime(bullet, dx, dz, player, 0.34) < wall) {
+          if (player.hp > 0 && tick >= vulnerableAt) {
+            player.hp--;
+            vulnerableAt = tick + Math.ceil(difficulty.invulnTime * rules.tickRate);
           }
           return false;
         }
-      } else if (circleTime(bullet, dx, dz, player, 0.34) < wall) {
-        if (player.hp > 0 && tick >= vulnerableAt) {
-          player.hp--;
-          vulnerableAt = tick + Math.ceil(difficulty.invulnTime * rules.tickRate);
-        }
-        return false;
       }
       if (wall <= 1) return false;
       bullet.x += dx;

@@ -55,7 +55,7 @@ test('the frozen no-fire trace matches the recorded browser dead-zone checkpoint
   expect(samples.at(-1)!.worldSeconds).toBeCloseTo(4.570245686884609, 12);
 });
 
-test('the distinct frozen full-stick candidate produces a real headless defeat, not a projected clear', () => {
+test('the frozen full-stick candidate reproduces the browser friendly-fire checkpoint, not a clear or defeat', () => {
   const inputs = levelOneDeathInputs();
   expect(new Bun.CryptoHasher('sha256').update(JSON.stringify(inputs)).digest('hex'))
     .toBe('3214ff4ac1060c981f219755dd17d84be5502493ebd7e260b18b695234ccfccc');
@@ -63,6 +63,12 @@ test('the distinct frozen full-stick candidate produces a real headless defeat, 
   expect(inputs.every(input => !input.fire && Math.abs(input.moveX) <= 1 && Math.abs(input.moveZ) <= 1 &&
     Math.abs(Math.hypot(input.moveX, input.moveZ) - 1) < 1e-12)).toBe(true);
   const replay = capturePrototype(inputs);
-  expect(replay.outcome).toEqual({ kind: 'death', ticks: 434 });
-  expect(replay.samples.at(-1)?.player.hp).toBe(0);
+  expect(replay.samples[432]).toMatchObject({ kills: 0, enemyShots: 2, player: { hp: 1, ammo: 9 } });
+  const hit = replay.samples[433];
+  expect(hit).toMatchObject({ kills: 1, playerShots: 0, enemyShots: 1, player: { hp: 1, ammo: 9 } });
+  expect(hit.enemies).toHaveLength(1);
+  expect(hit.enemies[0].x).toBeCloseTo(3.4314209087999568, 12);
+  expect(hit.projectiles[0].x).toBeCloseTo(0.32108601974081247, 12);
+  expect(replay.samples.at(-1)).toMatchObject({ tick: 434, kills: 1, outcome: null, player: { hp: 1 } });
+  expect(replay.outcome).toBeNull();
 });
