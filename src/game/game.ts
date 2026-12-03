@@ -80,7 +80,8 @@ import {
   resolveCircle,
   segAABB,
 } from './movement';
-import { CAMPAIGN_MOVE_SPEED, CAMPAIGN_PLAYER_RADIUS, CAMPAIGN_WAVE_DELAY_SECONDS, campaignTimeScale, damp } from './campaign-rules';
+import { advanceCampaignFireCooldown, CAMPAIGN_EMPTY_FIRE_COOLDOWN, CAMPAIGN_FIRE_COOLDOWN, CAMPAIGN_MOVE_SPEED,
+  CAMPAIGN_PLAYER_RADIUS, CAMPAIGN_WAVE_DELAY_SECONDS, campaignTimeScale, damp } from './campaign-rules';
 import { consumeEnemySpawnGrace, ENEMY_SPAWN_GRACE_SECONDS, initialEnemyFireDelay, initialEnemyStrafe } from './enemy-activation';
 import { clearEnemySight, moveEnemyBody, seekEnemyBody, steerKitingEnemy } from './enemy-steering';
 import { enemyShotAngle, ENEMY_SHOT_OFFSET } from './enemy-shot';
@@ -1567,12 +1568,12 @@ export class Game {
     if (!p || this.state !== 'playing' || p.fireCd > 0) return;
     if (p.ammo <= 0) {
       audio.empty();
-      p.fireCd = 0.22;
+      p.fireCd = CAMPAIGN_EMPTY_FIRE_COOLDOWN;
       this.emitHud();
       return;
     }
     if (!this.sandbox?.infiniteAmmo) p.ammo -= 1;
-    p.fireCd = 0.2;
+    p.fireCd = CAMPAIGN_FIRE_COOLDOWN;
     this.faceAim(p);
     const dx = Math.sin(p.angle);
     const dz = Math.cos(p.angle);
@@ -2267,7 +2268,7 @@ export class Game {
     audio.setIntensity(this.timeScale);
 
     // cooldowns (real time)
-    p.fireCd = Math.max(0, p.fireCd - dt);
+    p.fireCd = advanceCampaignFireCooldown(p.fireCd, dt);
     p.dashCd = Math.max(0, p.dashCd - dt);
     p.parryCd = Math.max(0, p.parryCd - dt);
     p.parryTime = Math.max(0, p.parryTime - dt);

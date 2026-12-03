@@ -21,3 +21,13 @@ test('the separation pass leaves coincident and already separated bodies alone',
     expect(b).toEqual(original);
   }
 });
+
+test('sequential separation uses updated positions and both radii for each pair', () => {
+  const a = { x: 0, z: 0 }, b = { x: 0.1, z: 0 }, c = { x: 0.3, z: 0 };
+  separateEnemyPair(a, b, 0.2, 0.3);
+  separateEnemyPair(a, c, 0.2, 0.5);
+  separateEnemyPair(b, c, 0.3, 0.5);
+  expect(a.x).toBeCloseTo(-0.259875, 12);
+  expect(b.x).toBeCloseTo(0.01070625, 12);
+  expect(c.x).toBeCloseTo(0.64916875, 12);
+});

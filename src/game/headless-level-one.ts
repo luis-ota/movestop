@@ -1,6 +1,7 @@
 /** Offline experiment only. Not imported by the client or server entry points. */
 import { arenaCollider, omitArenaCover } from './arena-colliders';
-import { CAMPAIGN_MOVE_SPEED, CAMPAIGN_PLAYER_RADIUS, CAMPAIGN_WAVE_DELAY_SECONDS, campaignStars, campaignTimeScale, damp } from './campaign-rules';
+import { advanceCampaignFireCooldown, CAMPAIGN_EMPTY_FIRE_COOLDOWN, CAMPAIGN_FIRE_COOLDOWN, CAMPAIGN_MOVE_SPEED,
+  CAMPAIGN_PLAYER_RADIUS, CAMPAIGN_WAVE_DELAY_SECONDS, campaignStars, campaignTimeScale, damp } from './campaign-rules';
 import { enemyHpFor, getDifficulty, playerMaxHpFor, startingAmmoFor } from './difficulty';
 import { consumeEnemySpawnGrace, ENEMY_SPAWN_GRACE_SECONDS, initialEnemyFireDelay, initialEnemyStrafe } from './enemy-activation';
 import { clearEnemySight, steerKitingEnemy } from './enemy-steering';
@@ -13,7 +14,7 @@ import { NavGrid } from './navigation';
 import { createSpawnRandom, FLOOR_GLYPHS, selectSpawnCell } from './spawn';
 
 export const LEVEL_ONE_EXPERIMENT = Object.freeze({
-  id: 'level-one-headless-poc-v6', level: 1, difficulty: 'normal', seed: 0x17_01,
+  id: 'level-one-headless-poc-v7', level: 1, difficulty: 'normal', seed: 0x17_01,
   tickRate: 60, maxTicks: 3600, maxProjectiles: 96, baseHp: 1, upgrades: 0,
 } as const);
 const rules = LEVEL_ONE_EXPERIMENT;
@@ -79,9 +80,9 @@ export function createLevelOneExperiment(options?: Readonly<{ projectileLimitFor
   const spawnRandom = createSpawnRandom(rules.seed);
   const combat = createSpawnRandom(rules.seed ^ 0xa168);
   const nav = new NavGrid(cols, rows);
-  const player = { x: origin.x, z: origin.z, vx: 0, vz: 0,
+  const player = { x: origin.x, z: origin.z, vx: 0, vz: 0, fireCd: 0,
     hp: playerMaxHpFor(rules.baseHp, rules.difficulty), ammo: startingAmmoFor(level.ammo, rules.difficulty) };
-  let tick = 0, wave = 0, kills = 0, scale = 0.04, nextWave = -1, nextFire = 0, vulnerableAt = 0;
+  let tick = 0, wave = 0, kills = 0, scale = 0.04, nextWave = -1, vulnerableAt = 0;
   let outcome: LevelOneOutcome | null = null;
   let enemies: Gunner[] = [], bullets: Projectile[] = [];
   let ammoPickups: Point[] = [];
@@ -185,10 +186,14 @@ export function createLevelOneExperiment(options?: Readonly<{ projectileLimitFor
       const move = direction(input.moveX, input.moveZ, false);
       const aim = direction(input.aimX, input.aimZ, true);
       scale = campaignTimeScale(scale, move.x !== 0 || move.z !== 0 ? 1 : 0, dt);
-      if (input.fire === true && (aim.x || aim.z) && player.ammo && tick >= nextFire) {
-        player.ammo--;
-        nextFire = tick + Math.ceil(0.2 * rules.tickRate);
-        shoot(player, Math.atan2(aim.x, aim.z) + (combat.next() - 0.5) * 0.01, 17.5, 0.58, true);
+      player.fireCd = advanceCampaignFireCooldown(player.fireCd, dt);
+      if (input.fire === true && (aim.x || aim.z) && player.fireCd === 0) {
+        if (player.ammo === 0) player.fireCd = CAMPAIGN_EMPTY_FIRE_COOLDOWN;
+        else {
+          player.ammo--;
+          player.fireCd = CAMPAIGN_FIRE_COOLDOWN;
+          shoot(player, Math.atan2(aim.x, aim.z) + (combat.next() - 0.5) * 0.01, 17.5, 0.58, true);
+        }
       }
       if (!outcome) {
         player.vx = damp(player.vx, move.x * CAMPAIGN_MOVE_SPEED, 14, dt);

@@ -91,11 +91,12 @@ test('exhausting the projectile budget ends the attempt without a clear or stars
   const game = createLevelOneExperiment(Object.freeze({ projectileLimitForTest: 1 }));
   const fire = { ...idle, aimZ: 1, fire: true };
   // Standing still keeps the first shot in flight while the fire cooldown runs.
-  for (let tick = 1; tick <= 12; tick++) expect(game.tick(fire)).toBeNull();
+  for (let tick = 1; tick <= 13; tick++) expect(game.tick(fire)).toBeNull();
   expect(game.snapshot().bullets).toHaveLength(1);
+  expect(game.snapshot().player.fireCd).toBeGreaterThan(0);
 
   const result = game.tick(fire);
-  expect(result).toEqual({ kind: 'budget-exceeded', ticks: 13 });
+  expect(result).toEqual({ kind: 'budget-exceeded', ticks: 14 });
   const terminal = game.snapshot();
   expect(terminal.outcome).toEqual(result);
   expect(terminal.bullets).toHaveLength(1);
