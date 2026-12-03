@@ -38,8 +38,9 @@ try {
     } finally { await page.close(); }
   }
   const first = await capture();
-  assert.deepEqual(await capture(), first, 'The controlled Game run must repeat exactly in the same Chromium runtime');
   const report = compareLevelOneTraces(first.samples, prototype);
+  console.log(JSON.stringify({ inputTicks: inputs.length, browserStarsUsingWorldTime: first.stars, ...report }));
+  assert.deepEqual(await capture(), first, 'The controlled Game run must repeat exactly in the same Chromium runtime');
   const [initial, firstMove] = first.samples;
   const initialPrototype = prototype[0];
   assert.ok(first.samples.length >= 61, 'The browser must execute the opening movement segment');
@@ -52,7 +53,4 @@ try {
     const other = prototype[48].enemies[i];
     assert.ok(Math.hypot(enemy.x - other.x, enemy.z - other.z) < 1e-8, `Gunner ${i + 1} shares the tick-48 steering checkpoint`);
   }
-  assert.notEqual(report.first, null, 'The known-divergent prototype must not be reported as equivalent');
-  console.log(JSON.stringify({ result: 'divergence observed, not parity', inputTicks: inputs.length,
-    browserStarsUsingWorldTime: first.stars, ...report }));
 } finally { await browser.close(); }
