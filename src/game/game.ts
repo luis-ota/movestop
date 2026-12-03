@@ -84,6 +84,7 @@ import { CAMPAIGN_MOVE_SPEED, CAMPAIGN_PLAYER_RADIUS, CAMPAIGN_WAVE_DELAY_SECOND
 import { consumeEnemySpawnGrace, ENEMY_SPAWN_GRACE_SECONDS, initialEnemyFireDelay, initialEnemyStrafe } from './enemy-activation';
 import { clearEnemySight, moveEnemyBody, seekEnemyBody, steerKitingEnemy } from './enemy-steering';
 import { enemyShotAngle, ENEMY_SHOT_OFFSET } from './enemy-shot';
+import { enemyDropsAmmo } from './ammo-drop';
 import {
   DUEL_GRID,
   DUEL_RULES,
@@ -3642,7 +3643,7 @@ export class Game {
     this.kills++;
     if (this.slowmo <= 0) this.focus = Math.min(100, this.focus + 14);
     this.removeEnemyExtras(e);
-    if (!this.level?.noAmmoDrops && (this.combatRandom() < 0.34 * this.difficulty.ammoDropMult || e.type === 'shield' || e.type === 'mortar' || e.type === 'warden' || this.level?.boss)) {
+    if (enemyDropsAmmo(e.type, this.difficulty.ammoDropMult, () => this.combatRandom(), this.level ?? undefined)) {
       this.dropAmmo(e.x, e.z);
     }
   }

@@ -65,11 +65,11 @@ try {
   assert.ok(frozen.length > 0 && frozen.length <= COMPLETION_TRACE_CAP);
   const encoded = JSON.stringify(frozen);
   const sha256 = new Bun.CryptoHasher('sha256').update(encoded).digest('hex');
-  if (args.length) await Bun.write(args[1], `${encoded}\n`);
   const replay = await capture({ kind: 'completion-replay', inputs: frozen });
   const headless = capturePrototype(frozen);
   console.log(JSON.stringify({ trace: 'browser-authored completion attempt', inputTicks: frozen.length, sha256,
     comparison: compareLevelOneTraces(replay.samples, headless.samples),
     completion: completionReport(replay.samples, replay.stars, headless.samples, headless.outcome) }));
   assert.deepEqual(replay, authored, 'Frozen completion inputs must reproduce the browser-authored attempt');
+  if (args.length) await Bun.write(args[1], `${encoded}\n`);
 } finally { await browser.close(); }

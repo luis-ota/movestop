@@ -5,13 +5,14 @@ import { enemyHpFor, getDifficulty, playerMaxHpFor, startingAmmoFor } from './di
 import { consumeEnemySpawnGrace, ENEMY_SPAWN_GRACE_SECONDS, initialEnemyFireDelay, initialEnemyStrafe } from './enemy-activation';
 import { clearEnemySight, steerKitingEnemy } from './enemy-steering';
 import { enemyShotAngle, ENEMY_SHOT_OFFSET } from './enemy-shot';
+import { enemyDropsAmmo } from './ammo-drop';
 import { ENEMY_DEFS, expandLevel, LEVELS } from './levels';
 import { moveCircle, segAABB, type Box, type Point } from './movement';
 import { NavGrid } from './navigation';
 import { createSpawnRandom, FLOOR_GLYPHS, selectSpawnCell } from './spawn';
 
 export const LEVEL_ONE_EXPERIMENT = Object.freeze({
-  id: 'level-one-headless-poc-v4', level: 1, difficulty: 'normal', seed: 0x17_01,
+  id: 'level-one-headless-poc-v5', level: 1, difficulty: 'normal', seed: 0x17_01,
   tickRate: 60, maxTicks: 3600, maxProjectiles: 96, baseHp: 1, upgrades: 0,
 } as const);
 const rules = LEVEL_ONE_EXPERIMENT;
@@ -82,6 +83,7 @@ export function createLevelOneExperiment(options?: Readonly<{ projectileLimitFor
   let tick = 0, wave = 0, kills = 0, scale = 0.04, nextWave = -1, nextFire = 0, vulnerableAt = 0;
   let outcome: LevelOneOutcome | null = null;
   let enemies: Gunner[] = [], bullets: Projectile[] = [];
+  let ammoPickups: Point[] = [];
 
   function spawnWave() {
     nav.update(walls, player.x, player.z);
@@ -146,7 +148,17 @@ export function createLevelOneExperiment(options?: Readonly<{ projectileLimitFor
           const hit = circleTime(bullet, dx, dz, enemy, gunner.radius + 0.06);
           if (hit < nearest) { nearest = hit; victim = enemy; }
         }
-        if (victim) { if (--victim.hp === 0) kills++; return false; }
+        if (victim) {
+          if (--victim.hp === 0) {
+            kills++;
+            // At most one pickup per authored gunner; unlike visual phase, the
+            // drop decision shares the combat stream with firing and spawning.
+            if (enemyDropsAmmo('gunner', difficulty.ammoDropMult, combat.next, level)) {
+              ammoPickups.push({ x: victim.x, z: victim.z });
+            }
+          }
+          return false;
+        }
       } else if (circleTime(bullet, dx, dz, player, 0.34) < wall) {
         if (player.hp > 0 && tick >= vulnerableAt) {
           player.hp--;
@@ -165,7 +177,7 @@ export function createLevelOneExperiment(options?: Readonly<{ projectileLimitFor
   return {
     snapshot: () => ({ tick, wave: wave + 1, scale, kills, player: { ...player },
       enemies: enemies.map(enemy => ({ ...enemy })), bullets: bullets.map(bullet => ({ ...bullet })),
-      outcome: outcome && { ...outcome } }),
+      ammoPickups: ammoPickups.map(pickup => ({ ...pickup })), outcome: outcome && { ...outcome } }),
     tick(input: LevelOneIntent): LevelOneOutcome | null {
       if (outcome) return { ...outcome };
       tick++;
@@ -183,6 +195,11 @@ export function createLevelOneExperiment(options?: Readonly<{ projectileLimitFor
         moveCircle(player, player.vx * dt, player.vz * dt, CAMPAIGN_PLAYER_RADIUS, walls);
         updateEnemies(dt * scale);
         if (!outcome) updateProjectiles(dt * scale);
+        ammoPickups = ammoPickups.filter(pickup => {
+          if (Math.hypot(pickup.x - player.x, pickup.z - player.z) >= 0.6) return true;
+          player.ammo = Math.min(16, player.ammo + 1);
+          return false;
+        });
         if (!outcome && player.hp <= 0) outcome = { kind: 'death', ticks: tick };
         if (!outcome && enemies.every(enemy => enemy.hp === 0)) {
           if (wave + 1 === level.waves.length) {

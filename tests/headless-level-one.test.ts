@@ -27,7 +27,7 @@ test('movement and aimed shots clear the two real Level 1 waves in the experimen
     if (game.tick(input)) break;
   }
   const result = game.snapshot();
-  expect(result.outcome).toEqual({ kind: 'clear', ticks: 660, elapsedMs: 11_000, stars: 3 });
+  expect(result.outcome).toEqual({ kind: 'clear', ticks: 661, elapsedMs: 11_017, stars: 3 });
   expect({ wave: result.wave, kills: result.kills, hp: result.player.hp, ammo: result.player.ammo })
     .toEqual({ wave: 2, kills: 4, hp: 1, ammo: 5 });
 
