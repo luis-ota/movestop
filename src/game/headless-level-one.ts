@@ -2,13 +2,14 @@
 import { arenaCollider, omitArenaCover } from './arena-colliders';
 import { CAMPAIGN_MOVE_SPEED, CAMPAIGN_PLAYER_RADIUS, CAMPAIGN_WAVE_DELAY_SECONDS, campaignStars, campaignTimeScale, damp } from './campaign-rules';
 import { enemyHpFor, getDifficulty, playerMaxHpFor, startingAmmoFor } from './difficulty';
+import { consumeEnemySpawnGrace, ENEMY_SPAWN_GRACE_SECONDS, initialEnemyFireDelay, initialEnemyStrafe } from './enemy-activation';
 import { ENEMY_DEFS, expandLevel, LEVELS } from './levels';
 import { moveCircle, segAABB, type Box, type Point } from './movement';
 import { NavGrid } from './navigation';
 import { createSpawnRandom, FLOOR_GLYPHS, selectSpawnCell } from './spawn';
 
 export const LEVEL_ONE_EXPERIMENT = Object.freeze({
-  id: 'level-one-headless-poc-v1', level: 1, difficulty: 'normal', seed: 0x17_01,
+  id: 'level-one-headless-poc-v2', level: 1, difficulty: 'normal', seed: 0x17_01,
   tickRate: 60, maxTicks: 3600, maxProjectiles: 96, baseHp: 1, upgrades: 0,
 } as const);
 const rules = LEVEL_ONE_EXPERIMENT;
@@ -33,7 +34,7 @@ const walls = cells.flatMap(cell => {
 export interface LevelOneIntent { moveX: number; moveZ: number; aimX: number; aimZ: number; fire: boolean }
 export type LevelOneOutcome = { kind: 'clear'; ticks: number; elapsedMs: number; stars: 1 | 2 | 3 }
   | { kind: 'death' | 'timeout' | 'budget-exceeded'; ticks: number };
-interface Gunner extends Point { hp: number; cooldown: number; windup: number; angle: number }
+interface Gunner extends Point { hp: number; cooldown: number; windup: number; angle: number; strafeDir: number; grace: number }
 interface Projectile extends Point { vx: number; vz: number; life: number; player: boolean }
 
 function direction(x: number, z: number, unit: boolean): Point {
@@ -86,8 +87,8 @@ export function createLevelOneExperiment(options?: Readonly<{ projectileLimitFor
         isFloor: cell => FLOOR_GLYPHS.includes(level.grid[cell.row][cell.col]),
         isReachable: cell => Number.isFinite(nav.distanceAt(nav.cellOf(cell.x, cell.z))),
       }) ?? { x: spawn.at[1] - halfWidth, z: spawn.at[0] - halfHeight };
-      return { x: pos.x, z: pos.z, hp: enemyHpFor('gunner', rules.difficulty), cooldown: 1.1 + combat.next() * 1.2,
-        windup: -1, angle: 0 };
+      return { x: pos.x, z: pos.z, hp: enemyHpFor('gunner', rules.difficulty), cooldown: initialEnemyFireDelay(combat.next()),
+        strafeDir: initialEnemyStrafe(combat.next()), grace: ENEMY_SPAWN_GRACE_SECONDS, windup: -1, angle: 0 };
     });
   }
 
@@ -102,7 +103,7 @@ export function createLevelOneExperiment(options?: Readonly<{ projectileLimitFor
 
   function updateEnemies(worldDt: number) {
     for (const enemy of enemies) {
-      if (!enemy.hp || outcome) continue;
+      if (!enemy.hp || outcome || consumeEnemySpawnGrace(enemy, worldDt)) continue;
       const dx = player.x - enemy.x, dz = player.z - enemy.z;
       const sees = Math.hypot(dx, dz) <= gunner.sightRange && wallTime(enemy.x, enemy.z, dx, dz, walls) === Infinity;
       if (enemy.windup >= 0) {

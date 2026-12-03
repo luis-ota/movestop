@@ -1,16 +1,18 @@
 import { createLevelOneExperiment, LEVEL_ONE_EXPERIMENT, type LevelOneIntent } from '../../src/game/headless-level-one';
-import { analogMoveVector, type Point } from '../../src/game/movement';
+import type { Point } from '../../src/game/movement';
+import baselineInputs from '../fixtures/level-one-d6e87b4-inputs.json';
 
-export const TRACE_DT = 1 / LEVEL_ONE_EXPERIMENT.tickRate;
+export const TRACE_DT = 1 / 60;
 export const TRACE_CAP = 800;
-export const COMBAT_SEED = LEVEL_ONE_EXPERIMENT.seed ^ 0xa168;
+export const TRACE_SPAWN_SEED = 0x17_01;
+export const COMBAT_SEED = TRACE_SPAWN_SEED ^ 0xa168;
 
 export interface TraceSample {
   tick: number;
   wave: number;
   kills: number;
   player: Point & { hp: number; ammo: number };
-  enemies: Array<Point & { hp: number; cooldown: number; windup: number }>;
+  enemies: Array<Point & { hp: number; cooldown: number; windup: number; strafeDir: number; grace: number }>;
   playerShots: number;
   enemyShots: number;
   worldSeconds: number;
@@ -18,36 +20,25 @@ export interface TraceSample {
   outcome: string | null;
 }
 
-/** Author the trace once against the prototype; never regenerate inputs from browser state. */
+/** Captured verbatim using d6e87b4's canonicalLevelOneTrace before simulation changes. */
 export function canonicalLevelOneTrace(): ReadonlyArray<Readonly<LevelOneIntent>> {
-  const game = createLevelOneExperiment();
-  const inputs: Readonly<LevelOneIntent>[] = [];
-  for (let tick = 0; tick < TRACE_CAP; tick++) {
-    const state = game.snapshot();
-    const target = state.enemies.find(enemy => enemy.hp > 0);
-    const x = target ? target.x - state.player.x : 0;
-    const z = target ? target.z - state.player.z : 0;
-    const range = Math.hypot(x, z);
-    const [moveX, moveZ] = !target ? [0, 0] : tick < 95 ? [0, -1] : state.kills < 3 ? [x, z]
-      : state.player.z <= 3 ? [0, 1] : state.player.x >= -3 ? [-1, 0] : [x, z];
-    const move = analogMoveVector(moveX, moveZ);
-    const input = Object.freeze({ moveX: move.x, moveZ: move.z,
-      aimX: range > 0.001 ? x / range : 0, aimZ: range > 0.001 ? z / range : -1,
-      fire: tick >= 95 && range > 0.8 && range < 2.5 });
-    inputs.push(input);
-    if (game.tick(input)) break;
-  }
-  return Object.freeze(inputs);
+  return Object.freeze(baselineInputs.map(([moveX, moveZ, aimX, aimZ, fire]) => {
+    if (typeof moveX !== 'number' || typeof moveZ !== 'number' || typeof aimX !== 'number' ||
+        typeof aimZ !== 'number' || typeof fire !== 'boolean') throw new Error('Invalid historical input tuple');
+    return Object.freeze({ moveX, moveZ, aimX, aimZ, fire });
+  }));
 }
 
 export function replayPrototype(inputs: ReadonlyArray<Readonly<LevelOneIntent>>): TraceSample[] {
+  if (TRACE_DT !== 1 / LEVEL_ONE_EXPERIMENT.tickRate) throw new Error('Historical trace requires 60 Hz');
   const game = createLevelOneExperiment();
   let worldSeconds = 0;
   function sample(): TraceSample {
     const s = game.snapshot();
     const { x, z, hp, ammo } = s.player;
     return { tick: s.tick, wave: s.wave, kills: s.kills, player: { x, z, hp, ammo },
-      enemies: s.enemies.filter(e => e.hp > 0).map(({ x, z, hp, cooldown, windup }) => ({ x, z, hp, cooldown, windup })),
+      enemies: s.enemies.filter(e => e.hp > 0).map(({ x, z, hp, cooldown, windup, strafeDir, grace }) =>
+        ({ x, z, hp, cooldown, windup, strafeDir, grace })),
       playerShots: s.bullets.filter(b => b.player).length, enemyShots: s.bullets.filter(b => !b.player).length,
       worldSeconds, activeSeconds: s.tick * TRACE_DT, outcome: s.outcome?.kind ?? null };
   }

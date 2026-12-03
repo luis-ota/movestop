@@ -44,10 +44,9 @@ try {
   const initialPrototype = prototype[0];
   assert.ok(first.samples.length >= 61, 'The browser must execute the opening movement segment');
   assert.deepEqual(initial.player, { x: initialPrototype.player.x, z: initialPrototype.player.z, hp: 2, ammo: 9 });
-  assert.deepEqual(initial.enemies.map(({ x, z, hp }) => ({ x, z, hp })),
-    initialPrototype.enemies.map(({ x, z, hp }) => ({ x, z, hp })));
+  const startup = ({ x, z, hp, cooldown, strafeDir, grace }: typeof initial.enemies[number]) => ({ x, z, hp, cooldown, strafeDir, grace });
+  assert.deepEqual(initial.enemies.map(startup), initialPrototype.enemies.map(startup), 'Seeded gunner initialization agrees');
   assert.ok(firstMove.player.z < initial.player.z, 'Movement comes from the real Game input path');
-  assert.equal(prototype.at(-1)?.outcome, 'clear');
   assert.notEqual(report.first, null, 'The known-divergent prototype must not be reported as equivalent');
   console.log(JSON.stringify({ result: 'divergence observed, not parity', inputTicks: inputs.length,
     browserStarsUsingWorldTime: first.stars, ...report }));

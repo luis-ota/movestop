@@ -4,7 +4,7 @@ import { type LevelOneIntent, LEVEL_ONE_EXPERIMENT } from '../src/game/headless-
 import { createSpawnRandom } from '../src/game/spawn';
 import { campaignStars } from '../src/game/campaign-rules';
 import { LEVELS } from '../src/game/levels';
-import { COMBAT_SEED, TRACE_CAP, TRACE_DT, type TraceSample } from '../tests/support/level-one-trace';
+import { COMBAT_SEED, TRACE_CAP, TRACE_DT, TRACE_SPAWN_SEED, type TraceSample } from '../tests/support/level-one-trace';
 
 // TS-private Game members read through this adapter are fixture-only; no live
 // object is exposed and the adapter never writes combat state. The manual
@@ -34,13 +34,14 @@ function runComparisonTrace(inputs: readonly LevelOneIntent[]) {
   cancelAnimationFrame(probe.raf);
 
   try {
-    game.startLevel(0, false, LEVEL_ONE_EXPERIMENT.seed);
+    game.startLevel(0, false, TRACE_SPAWN_SEED);
     game.beginPlay();
     function sample(tick: number): TraceSample {
       const { x, z, hp, ammo } = probe.player;
       const state = game.getState();
       return { tick, wave: probe.waveIndex + 1, kills: probe.kills, player: { x, z, hp, ammo },
-        enemies: probe.enemies.filter(e => e.alive).map(e => ({ x: e.x, z: e.z, hp: e.hp, cooldown: e.fireTimer, windup: e.windup })),
+        enemies: probe.enemies.filter(e => e.alive).map(e => ({ x: e.x, z: e.z, hp: e.hp,
+          cooldown: e.fireTimer, windup: e.windup, strafeDir: e.strafeDir, grace: e.grace })),
         playerShots: probe.bullets.filter(b => b.alive && b.owner === 'player').length,
         enemyShots: probe.bullets.filter(b => b.alive && b.owner === 'enemy').length,
         worldSeconds: probe.levelTime, activeSeconds: tick * TRACE_DT,

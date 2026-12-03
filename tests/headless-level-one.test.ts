@@ -57,7 +57,7 @@ test('enemy projectiles can end the attempt without stars or a clear', () => {
     result = game.tick({ ...idle, moveX: i < 130 ? 0 : enemies[0].x - player.x,
       moveZ: i < 130 ? -1 : enemies[0].z - player.z });
   }
-  expect(result).toEqual({ kind: 'death', ticks: 559 });
+  expect(result).toEqual({ kind: 'death', ticks: 419 });
   expect(game.snapshot().player.hp).toBe(0);
   expect(game.tick(idle)).toEqual(result);
 });

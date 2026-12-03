@@ -81,6 +81,7 @@ import {
   segAABB,
 } from './movement';
 import { CAMPAIGN_MOVE_SPEED, CAMPAIGN_PLAYER_RADIUS, CAMPAIGN_WAVE_DELAY_SECONDS, campaignTimeScale, damp } from './campaign-rules';
+import { consumeEnemySpawnGrace, ENEMY_SPAWN_GRACE_SECONDS, initialEnemyFireDelay, initialEnemyStrafe } from './enemy-activation';
 import {
   DUEL_GRID,
   DUEL_RULES,
@@ -2174,7 +2175,7 @@ export class Game {
       hp: enemyHpFor(type, this.loadout.difficulty),
       alive: true,
       avatar,
-      fireTimer: 1.1 + this.combatRandom() * 1.2,
+      fireTimer: initialEnemyFireDelay(this.combatRandom()),
       attackCd: 0,
       visibility: 1,
       trailTimer: 0,
@@ -2192,8 +2193,8 @@ export class Game {
       burstLeft: 0,
       burstTimer: 0,
       charge: 0,
-      strafeDir: this.combatRandom() < 0.5 ? -1 : 1,
-      grace: 0.65,
+      strafeDir: initialEnemyStrafe(this.combatRandom()),
+      grace: ENEMY_SPAWN_GRACE_SECONDS,
       lungeTime: 0,
       lungeCd: 0,
       lungeX: 0,
@@ -2461,8 +2462,7 @@ export class Game {
       const bodyDt = clockDt(e.def.clock ?? 'world', simDt, realDt);
       const cloak = e.def.cloak;
       if (cloak) this.updateCloak(e, cloak, simDt, realDt);
-      if (e.grace > 0) {
-        e.grace -= bodyDt;
+      if (consumeEnemySpawnGrace(e, bodyDt)) {
         e.avatar.setCharge(0);
         continue;
       }
