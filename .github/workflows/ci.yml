@@ -28,6 +28,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Set up Bun
         id: setup-bun
@@ -58,6 +59,30 @@ jobs:
       - name: Testes do protocolo e do servidor
         timeout-minutes: 5
         run: bun test
+
+      - name: Verify historical inputs and compare Level 1 offline
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        timeout-minutes: 7
+        run: |
+          set -euo pipefail
+          bun_path="$(command -v bun)"
+          browsers="$RUNNER_TEMP/movestop-chromium"
+          PLAYWRIGHT_BROWSERS_PATH="$browsers" bun ./node_modules/playwright/cli.js install --with-deps chromium
+          scratch="$(mktemp -d "$RUNNER_TEMP/movestop-trace.XXXXXX")"
+          mkdir "$scratch/baseline" "$scratch/home"
+          git archive d6e87b4da9fcbcac7b87cef9672d4da1c0204bae src tests/support | tar -x -C "$scratch/baseline"
+          # PID namespace teardown also terminates Chromium descendants on timeout.
+          timeout --signal=TERM --kill-after=10s 180s \
+            sudo unshare --net --pid --fork --mount-proc --kill-child=SIGKILL \
+            runuser -u "$(id -un)" -- env -i PATH=/usr/bin:/bin HOME="$scratch/home" TMPDIR="$scratch/home" \
+            PLAYWRIGHT_BROWSERS_PATH="$browsers" bash -euo pipefail -c '
+              digest="import { canonicalLevelOneTrace } from \"./tests/support/level-one-trace.ts\"; const trace = canonicalLevelOneTrace(); console.log(trace.length, new Bun.CryptoHasher(\"sha256\").update(JSON.stringify(trace)).digest(\"hex\"));"
+              baseline=$(cd "$2" && "$1" --no-env-file -e "$digest")
+              current=$("$1" --no-env-file -e "$digest")
+              printf "Historical inputs: %s\nCandidate inputs: %s\n" "$baseline" "$current"
+              [[ "$baseline" == "$current" && "$baseline" == "687 "* ]]
+              exec "$1" --no-env-file e2e/level-one-comparison.file.ts
+            ' comparison "$bun_path" "$scratch/baseline"
 
       - name: Leaderboard integration (isolated PostgreSQL 16)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.validate_leaderboard }}
