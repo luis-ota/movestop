@@ -4,13 +4,14 @@ import { CAMPAIGN_MOVE_SPEED, CAMPAIGN_PLAYER_RADIUS, CAMPAIGN_WAVE_DELAY_SECOND
 import { enemyHpFor, getDifficulty, playerMaxHpFor, startingAmmoFor } from './difficulty';
 import { consumeEnemySpawnGrace, ENEMY_SPAWN_GRACE_SECONDS, initialEnemyFireDelay, initialEnemyStrafe } from './enemy-activation';
 import { clearEnemySight, steerKitingEnemy } from './enemy-steering';
+import { enemyShotAngle, ENEMY_SHOT_OFFSET } from './enemy-shot';
 import { ENEMY_DEFS, expandLevel, LEVELS } from './levels';
 import { moveCircle, segAABB, type Box, type Point } from './movement';
 import { NavGrid } from './navigation';
 import { createSpawnRandom, FLOOR_GLYPHS, selectSpawnCell } from './spawn';
 
 export const LEVEL_ONE_EXPERIMENT = Object.freeze({
-  id: 'level-one-headless-poc-v3', level: 1, difficulty: 'normal', seed: 0x17_01,
+  id: 'level-one-headless-poc-v4', level: 1, difficulty: 'normal', seed: 0x17_01,
   tickRate: 60, maxTicks: 3600, maxProjectiles: 96, baseHp: 1, upgrades: 0,
 } as const);
 const rules = LEVEL_ONE_EXPERIMENT;
@@ -115,9 +116,10 @@ export function createLevelOneExperiment(options?: Readonly<{ projectileLimitFor
         enemy.windup -= worldDt;
         if (enemy.windup <= 0) {
           enemy.windup = -1;
+          // Match the browser's release draw before it rolls the next cooldown.
+          shoot(enemy, enemyShotAngle(enemy, player, gunner.lead, gunner.spread, combat.next()),
+            gunner.bulletSpeed * level.speedScale * difficulty.enemyBulletSpeedMult, ENEMY_SHOT_OFFSET, false);
           enemy.cooldown = gunner.fireEvery * difficulty.enemyFireMult + combat.next() * 0.7;
-          shoot(enemy, enemy.angle + (combat.next() - 0.5) * gunner.spread * 2,
-            gunner.bulletSpeed * difficulty.enemyBulletSpeedMult, 0.45, false);
         }
       } else {
         if (gunner.kite) steerKitingEnemy(arena, nav, enemy, player, gunner, gunner.kite,

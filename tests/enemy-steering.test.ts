@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { arenaCollider } from '../src/game/arena-colliders';
-import { clearEnemySight, steerKitingEnemy } from '../src/game/enemy-steering';
+import { clearEnemySight, moveEnemyBody, seekEnemyBody, steerKitingEnemy } from '../src/game/enemy-steering';
 import { ENEMY_DEFS } from '../src/game/levels';
 import { NavGrid } from '../src/game/navigation';
 import { canonicalLevelOneTrace, replayPrototype } from './support/level-one-trace';
@@ -41,4 +41,20 @@ test('frozen Level 1 inputs reproduce the first measured Chromium steering check
     expect(enemy.z).toBeCloseTo(positions[index][1], 10);
   }
   expect(results.at(-1)).toMatchObject({ tick: 687, wave: 1, kills: 0, outcome: null });
+});
+
+test('a non-gunner clamps to its own radius and retries sideways if blocked without a route', () => {
+  const radius = ENEMY_DEFS.hunter.radius;
+  const arena = { halfW: 4, halfH: 4, colliders: [] };
+  const body = { x: 3, z: 0, strafeDir: 1 };
+  moveEnemyBody(arena, body, radius, 2, 0);
+  const edge = 4 - 0.5 - radius + 0.2;
+  expect(body.x).toBe(edge);
+  seekEnemyBody(arena, null, body, radius, 1, 0, 1, 0.1);
+  expect(body.x).toBe(edge);
+  expect(body.z).toBeCloseTo(-0.085, 12);
+  expect(body.strafeDir).toBe(1);
+  body.z = -edge;
+  seekEnemyBody(arena, null, body, radius, 1, 0, 1, 0.1);
+  expect(body).toEqual({ x: edge, z: -edge, strafeDir: -1 });
 });

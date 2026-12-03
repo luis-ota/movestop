@@ -15,6 +15,7 @@ export interface TraceSample {
   enemies: Array<Point & { hp: number; cooldown: number; windup: number; strafeDir: number; grace: number }>;
   playerShots: number;
   enemyShots: number;
+  projectiles: Array<Point & { vx: number; vz: number; life: number; owner: string }>;
   worldSeconds: number;
   activeSeconds: number;
   outcome: string | null;
@@ -40,6 +41,7 @@ export function replayPrototype(inputs: ReadonlyArray<Readonly<LevelOneIntent>>)
       enemies: s.enemies.filter(e => e.hp > 0).map(({ x, z, hp, cooldown, windup, strafeDir, grace }) =>
         ({ x, z, hp, cooldown, windup, strafeDir, grace })),
       playerShots: s.bullets.filter(b => b.player).length, enemyShots: s.bullets.filter(b => !b.player).length,
+      projectiles: s.bullets.map(({ x, z, vx, vz, life, player }) => ({ x, z, vx, vz, life, owner: player ? 'player' : 'enemy' })),
       worldSeconds, activeSeconds: s.tick * TRACE_DT, outcome: s.outcome?.kind ?? null };
   }
   const samples = [sample()];
@@ -66,15 +68,22 @@ const changed = {
 export function compareLevelOneTraces(browser: readonly TraceSample[], prototype: readonly TraceSample[]) {
   const overlap = Math.min(browser.length, prototype.length);
   const firstByDomain: Partial<Record<keyof typeof changed, number>> = {};
+  let firstProjectileDifference: number | null = null;
   for (let i = 0; i < overlap; i++) {
     if (browser[i].tick !== i || prototype[i].tick !== i) throw new Error('Trace samples must align by tick');
     for (const domain of Object.keys(changed) as Array<keyof typeof changed>) {
       if (firstByDomain[domain] === undefined && changed[domain](browser[i], prototype[i])) firstByDomain[domain] = i;
     }
+    const a = browser[i].projectiles, b = prototype[i].projectiles;
+    if (firstProjectileDifference === null && (a.length !== b.length || a.some((shot, j) =>
+      shot.owner !== b[j].owner || differentPosition(shot, b[j]) || Math.hypot(shot.vx - b[j].vx, shot.vz - b[j].vz) > 0.02))) {
+      firstProjectileDifference = i;
+    }
   }
   const first = Math.min(...Object.values(firstByDomain));
-  return { overlap, firstByDomain, first: Number.isFinite(first) ? first : null,
-    checkpoints: [...new Set([0, 60, 95, 175, 250, 313, ...Object.values(firstByDomain), overlap - 1])]
+  return { overlap, firstByDomain, firstProjectileDifference, first: Number.isFinite(first) ? first : null,
+    checkpoints: [...new Set([0, 60, 95, 175, 199, 200, 250, 313, ...Object.values(firstByDomain),
+      ...(firstProjectileDifference === null ? [] : [firstProjectileDifference - 1, firstProjectileDifference]), overlap - 1])]
       .filter(tick => tick >= 0 && tick < overlap).sort((a, b) => a - b)
       .map(tick => ({ tick, browser: browser[tick], prototype: prototype[tick] })),
     terminal: { browser: browser.at(-1), prototype: prototype.at(-1) } };

@@ -27,7 +27,7 @@ test('movement and aimed shots clear the two real Level 1 waves in the experimen
     if (game.tick(input)) break;
   }
   const result = game.snapshot();
-  expect(result.outcome).toEqual({ kind: 'clear', ticks: 661, elapsedMs: 11_017, stars: 3 });
+  expect(result.outcome).toEqual({ kind: 'clear', ticks: 660, elapsedMs: 11_000, stars: 3 });
   expect({ wave: result.wave, kills: result.kills, hp: result.player.hp, ammo: result.player.ammo })
     .toEqual({ wave: 2, kills: 4, hp: 1, ammo: 5 });
 
@@ -57,7 +57,7 @@ test('enemy projectiles can end the attempt without stars or a clear', () => {
     result = game.tick({ ...idle, moveX: i < 130 ? 0 : enemies[0].x - player.x,
       moveZ: i < 130 ? -1 : enemies[0].z - player.z });
   }
-  expect(result).toEqual({ kind: 'death', ticks: 419 });
+  expect(result).toEqual({ kind: 'death', ticks: 434 });
   expect(game.snapshot().player.hp).toBe(0);
   expect(game.tick(idle)).toEqual(result);
 });

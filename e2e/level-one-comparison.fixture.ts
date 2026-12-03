@@ -14,7 +14,7 @@ interface GameProbe {
   updateGame(dt: number): void;
   player: TraceSample['player'];
   enemies: Array<TraceSample['enemies'][number] & { alive: boolean; fireTimer: number }>;
-  bullets: Array<{ alive: boolean; owner: string }>;
+  bullets: Array<TraceSample['projectiles'][number] & { alive: boolean }>;
   waveIndex: number;
   kills: number;
   levelTime: number;
@@ -44,6 +44,7 @@ function runComparisonTrace(inputs: readonly LevelOneIntent[]) {
           cooldown: e.fireTimer, windup: e.windup, strafeDir: e.strafeDir, grace: e.grace })),
         playerShots: probe.bullets.filter(b => b.alive && b.owner === 'player').length,
         enemyShots: probe.bullets.filter(b => b.alive && b.owner === 'enemy').length,
+        projectiles: probe.bullets.filter(b => b.alive).map(({ x, z, vx, vz, life, owner }) => ({ x, z, vx, vz, life, owner })),
         worldSeconds: probe.levelTime, activeSeconds: tick * TRACE_DT,
         outcome: state === 'won' ? 'clear' : state === 'dying' || state === 'dead' ? 'death' : null };
     }

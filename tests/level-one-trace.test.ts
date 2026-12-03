@@ -25,10 +25,12 @@ test('comparison reports per-domain first divergence and keeps each real trace e
   other[7].playerShots += 1;
   other[8].worldSeconds += 0.02;
   other[9].outcome = 'death';
+  other[6].projectiles.push({ x: 1, z: 2, vx: 3, vz: 4, life: 5, owner: 'enemy' });
   const report = compareLevelOneTraces(other, prototype);
   expect(report.first).toBe(3);
   expect(report.firstByDomain).toEqual({ enemies: 3, movement: 5, firing: 7, worldClock: 8, outcome: 9 });
-  expect(report.checkpoints.map(sample => sample.tick)).toEqual([0, 3, 5, 7, 8, 9]);
+  expect(report.firstProjectileDifference).toBe(6);
+  expect(report.checkpoints.map(sample => sample.tick)).toEqual([0, 3, 5, 6, 7, 8, 9]);
   expect(report.terminal.browser?.outcome).toBe('death');
   expect(report.terminal.prototype).toEqual(prototype.at(-1));
 });

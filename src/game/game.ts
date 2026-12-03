@@ -83,6 +83,7 @@ import {
 import { CAMPAIGN_MOVE_SPEED, CAMPAIGN_PLAYER_RADIUS, CAMPAIGN_WAVE_DELAY_SECONDS, campaignTimeScale, damp } from './campaign-rules';
 import { consumeEnemySpawnGrace, ENEMY_SPAWN_GRACE_SECONDS, initialEnemyFireDelay, initialEnemyStrafe } from './enemy-activation';
 import { clearEnemySight, moveEnemyBody, seekEnemyBody, steerKitingEnemy } from './enemy-steering';
+import { enemyShotAngle, ENEMY_SHOT_OFFSET } from './enemy-shot';
 import {
   DUEL_GRID,
   DUEL_RULES,
@@ -3421,14 +3422,10 @@ export class Game {
   private enemyFire(e: Enemy, dist: number): void {
     const p = this.player!;
     const level = this.level!;
-    const lead = e.def.lead;
-    const tx = p.x + p.vx * lead;
-    const tz = p.z + p.vz * lead;
-    let angle = e.type === 'sniper' ? e.aimAngle : Math.atan2(tx - e.x, tz - e.z);
-    angle += (this.combatRandom() - 0.5) * e.def.spread * 2;
+    const angle = enemyShotAngle(e, p, e.def.lead, e.def.spread, this.combatRandom(), e.type === 'sniper' ? e.aimAngle : undefined);
     const speed = e.def.bulletSpeed * level.speedScale * this.difficulty.enemyBulletSpeedMult;
-    const sx = e.x + Math.sin(angle) * 0.52;
-    const sz = e.z + Math.cos(angle) * 0.52;
+    const sx = e.x + Math.sin(angle) * ENEMY_SHOT_OFFSET;
+    const sz = e.z + Math.cos(angle) * ENEMY_SHOT_OFFSET;
     this.spawnBullet(sx, sz, angle, speed, 'enemy', e.def.color, e.def.color, 0.95, false, e);
     this.fx.sparks(sx, 0.55, sz, e.def.color, 3, 2.4);
     this.tryEnemySfx();
