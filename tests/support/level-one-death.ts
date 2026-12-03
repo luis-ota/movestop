@@ -1,6 +1,7 @@
 import type { LevelOneIntent } from '../../src/game/headless-level-one';
 import type { TraceSample } from './level-one-trace';
 import frozenInputs from '../fixtures/level-one-b29869c-no-fire.json';
+import deathCandidate from '../fixtures/level-one-full-stick-death.json';
 
 export interface BrowserDefeatObservation {
   tick: number;
@@ -18,6 +19,15 @@ export function assertBrowserProjectileDeath(samples: readonly TraceSample[], de
 }
 
 /** Commands authored at b29869c, before applying the browser's stick dead zone. */
+export function historicalNoFireInputs(): readonly Readonly<LevelOneIntent>[] {
+  return freezeNoFire(frozenInputs);
+}
+
+/** Full-stick prototype candidate; Chromium must independently observe lethal damage. */
 export function levelOneDeathInputs(): readonly Readonly<LevelOneIntent>[] {
-  return Object.freeze(frozenInputs.map(([moveX, moveZ]) => Object.freeze({ moveX, moveZ, aimX: 0, aimZ: -1, fire: false })));
+  return freezeNoFire(deathCandidate);
+}
+
+function freezeNoFire(inputs: readonly number[][]): readonly Readonly<LevelOneIntent>[] {
+  return Object.freeze(inputs.map(([moveX, moveZ]) => Object.freeze({ moveX, moveZ, aimX: 0, aimZ: -1, fire: false })));
 }

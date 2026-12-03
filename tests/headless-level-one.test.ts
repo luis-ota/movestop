@@ -1,10 +1,20 @@
 import { expect, test } from 'bun:test';
 import { campaignStars } from '../src/game/campaign-rules';
-import { createLevelOneExperiment, LEVEL_ONE_EXPERIMENT, type LevelOneIntent } from '../src/game/headless-level-one';
+import { createLevelOneExperiment, LEVEL_ONE_EXPERIMENT, levelOneMoveIntent, type LevelOneIntent } from '../src/game/headless-level-one';
 
 type Experiment = ReturnType<typeof createLevelOneExperiment>;
 type Snapshot = ReturnType<Experiment['snapshot']>;
 const idle: LevelOneIntent = { moveX: 0, moveZ: 0, aimX: 0, aimZ: 0, fire: false };
+
+test('movement clamps finite axes before applying the inclusive browser dead zone', () => {
+  const below = 0.11999999999999998, above = 0.12000000000000001;
+  expect(levelOneMoveIntent(below, 0)).toEqual({ x: 0, z: 0 });
+  expect(levelOneMoveIntent(0.12, 0)).toEqual({ x: 0, z: 0 });
+  expect(levelOneMoveIntent(above, 0)).toEqual({ x: above, z: 0 });
+  const clamped = Math.hypot(1, 0.1);
+  expect(levelOneMoveIntent(2, 0.1)).toEqual({ x: 1 / clamped, z: 0.1 / clamped });
+  expect(levelOneMoveIntent(-2, 0.1)).toEqual({ x: -1 / clamped, z: 0.1 / clamped });
+});
 
 function clearIntent(state: Snapshot): LevelOneIntent {
   const enemy = state.enemies.find(item => item.hp > 0);
@@ -15,7 +25,9 @@ function clearIntent(state: Snapshot): LevelOneIntent {
   // the last enemy. Use only aim, movement and fire; no state injection.
   const [moveX, moveZ] = state.tick < 95 ? [0, -1] : state.kills < 3 ? [dx, dz]
     : state.player.z <= 3 ? [0, 1] : state.player.x >= -3 ? [-1, 0] : [dx, dz];
-  return { moveX, moveZ, aimX: dx, aimZ: dz, fire: state.tick >= 95 && range < 2.5 && range > 0.8 };
+  const magnitude = Math.max(1, Math.hypot(moveX, moveZ));
+  return { moveX: moveX / magnitude, moveZ: moveZ / magnitude,
+    aimX: dx, aimZ: dz, fire: state.tick >= 95 && range < 2.5 && range > 0.8 };
 }
 
 test('movement and aimed shots clear the two real Level 1 waves in the experiment', () => {

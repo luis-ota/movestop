@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { canonicalLevelOneTrace, capturePrototype, compareLevelOneTraces, replayPrototype } from '../tests/support/level-one-trace';
 import { assertEmptyFireTrace, COMPLETION_TRACE_CAP, completionReport, EMPTY_FIRE_TRACE } from '../tests/support/level-one-completion';
-import { assertBrowserProjectileDeath, levelOneDeathInputs } from '../tests/support/level-one-death';
+import { assertBrowserProjectileDeath, historicalNoFireInputs, levelOneDeathInputs } from '../tests/support/level-one-death';
 import type { BrowserLevelOneTrace, BrowserTraceRequest } from './level-one-comparison.fixture';
 
 const args = Bun.argv.slice(2);
@@ -87,15 +87,32 @@ try {
   assertEmptyFireTrace(emptyBrowser.samples);
   assertEmptyFireTrace(emptyHeadless.samples);
 
+  const noFire = historicalNoFireInputs();
+  const noFireBrowser = await capture({ kind: 'completion-replay', inputs: noFire });
+  const noFireHeadless = capturePrototype(noFire);
+  const noFireReport = completionReport(noFireBrowser.samples, noFireBrowser.stars, noFireHeadless.samples, noFireHeadless.outcome);
+  console.log(JSON.stringify({ trace: 'historical no-fire dead-zone approach', inputTicks: noFire.length,
+    comparison: compareLevelOneTraces(noFireBrowser.samples, noFireHeadless.samples), completion: noFireReport }));
+  for (const samples of [noFireBrowser.samples, noFireHeadless.samples]) {
+    assert.equal(samples.length, noFire.length + 1);
+    const last = samples.at(-1)!;
+    assert.equal(last.outcome, null);
+    assert.equal(last.player.hp, 1);
+  }
+  assert.deepEqual(noFireBrowser.defeats, []);
+  assert.equal(noFireReport.rankedProjection.browser, null);
+  assert.equal(noFireReport.rankedProjection.prototype, null);
+
   const deathInputs = levelOneDeathInputs();
   const deathBrowser = await capture({ kind: 'completion-replay', inputs: deathInputs });
   const deathHeadless = capturePrototype(deathInputs);
   const deathReport = completionReport(deathBrowser.samples, deathBrowser.stars, deathHeadless.samples, deathHeadless.outcome);
-  console.log(JSON.stringify({ trace: 'prototype-authored no-fire approach', inputTicks: deathInputs.length,
+  console.log(JSON.stringify({ trace: 'full-stick no-fire death candidate', inputTicks: deathInputs.length,
     browserDefeats: deathBrowser.defeats,
     comparison: compareLevelOneTraces(deathBrowser.samples, deathHeadless.samples), completion: deathReport }));
   assertBrowserProjectileDeath(deathBrowser.samples, deathBrowser.defeats);
   assert.equal(deathHeadless.outcome?.kind, 'death');
+  assert.equal(deathBrowser.samples.at(-1)?.tick, deathHeadless.outcome.ticks, 'Both defeats must occur on the same tick');
   assert.equal(deathHeadless.samples.at(-1)?.player.hp, 0);
   assert.equal(deathReport.rankedProjection.prototype, null);
   assert.equal(deathReport.rankedProjection.browser, null);

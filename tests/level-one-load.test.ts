@@ -1,11 +1,11 @@
 import { expect, test } from 'bun:test';
 import { EMPTY_FIRE_TRACE } from './support/level-one-completion';
-import { assertBrowserProjectileDeath, levelOneDeathInputs } from './support/level-one-death';
+import { assertBrowserProjectileDeath, historicalNoFireInputs, levelOneDeathInputs } from './support/level-one-death';
 import { interleaveLevelOne, LEVEL_ONE_LOAD_LIMITS } from './support/level-one-load';
 import { capturePrototype } from './support/level-one-trace';
 
 test('concurrent offline attempts reproduce solo checkpoints', () => {
-  const inputs = levelOneDeathInputs();
+  const inputs = historicalNoFireInputs();
   expect(inputs).toHaveLength(434);
   expect(inputs.every(input => !input.fire && Math.hypot(input.moveX, input.moveZ) <= 1 + 1e-12)).toBe(true);
   const noFire = interleaveLevelOne([inputs]).results[0];
@@ -24,7 +24,7 @@ test('offline workload rejects unbounded input and attempt counts before running
 
 test('the browser death guard requires zero HP and one lethal projectile observation at the terminal tick', () => {
   // Exercise the guard only; synthetic observations do not constitute browser proof.
-  const { samples: unfinished } = capturePrototype(levelOneDeathInputs());
+  const { samples: unfinished } = capturePrototype(historicalNoFireInputs());
   const end = unfinished.at(-1)!;
   const last = { ...end, outcome: 'death', player: { ...end.player, hp: 0 } };
   const samples = [...unfinished.slice(0, -1), last];
@@ -41,7 +41,7 @@ test('the browser death guard requires zero HP and one lethal projectile observa
 });
 
 test('the frozen no-fire trace matches the recorded browser dead-zone checkpoint', () => {
-  const inputs = levelOneDeathInputs();
+  const inputs = historicalNoFireInputs();
   expect(new Bun.CryptoHasher('sha256').update(JSON.stringify(inputs)).digest('hex'))
     .toBe('2d004c227507b04d7fa90cb47a53583c95fd6ceebd12f1be62104caeb05133ec');
   expect(Math.hypot(inputs[273].moveX, inputs[273].moveZ)).toBeGreaterThan(0.12);
@@ -53,4 +53,16 @@ test('the frozen no-fire trace matches the recorded browser dead-zone checkpoint
   expect(samples[275].projectiles[0].life).toBeCloseTo(2.418988200393103, 12);
   expect(samples.at(-1)).toMatchObject({ tick: 434, outcome: null, player: { hp: 1 } });
   expect(samples.at(-1)!.worldSeconds).toBeCloseTo(4.570245686884609, 12);
+});
+
+test('the distinct frozen full-stick candidate produces a real headless defeat, not a projected clear', () => {
+  const inputs = levelOneDeathInputs();
+  expect(new Bun.CryptoHasher('sha256').update(JSON.stringify(inputs)).digest('hex'))
+    .toBe('3214ff4ac1060c981f219755dd17d84be5502493ebd7e260b18b695234ccfccc');
+  expect(inputs).toHaveLength(434);
+  expect(inputs.every(input => !input.fire && Math.abs(input.moveX) <= 1 && Math.abs(input.moveZ) <= 1 &&
+    Math.abs(Math.hypot(input.moveX, input.moveZ) - 1) < 1e-12)).toBe(true);
+  const replay = capturePrototype(inputs);
+  expect(replay.outcome).toEqual({ kind: 'death', ticks: 434 });
+  expect(replay.samples.at(-1)?.player.hp).toBe(0);
 });

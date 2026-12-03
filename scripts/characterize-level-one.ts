@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { canonicalLevelOneTrace } from '../tests/support/level-one-trace';
 import { EMPTY_FIRE_TRACE } from '../tests/support/level-one-completion';
-import { levelOneDeathInputs } from '../tests/support/level-one-death';
+import { historicalNoFireInputs } from '../tests/support/level-one-death';
 import { interleaveLevelOne, LEVEL_ONE_LOAD_LIMITS } from '../tests/support/level-one-load';
 
 const count = Number(Bun.argv[2] ?? '4');
 assert.ok(Bun.argv.length <= 3 && Number.isInteger(count) && count >= 1 && count <= LEVEL_ONE_LOAD_LIMITS.attempts,
   'Usage: bun scripts/characterize-level-one.ts [attempts: 1–8]');
-const traces = [canonicalLevelOneTrace(), EMPTY_FIRE_TRACE, levelOneDeathInputs()];
+const traces = [canonicalLevelOneTrace(), EMPTY_FIRE_TRACE, historicalNoFireInputs()];
 const workloads = Array.from({ length: count }, (_, i) => traces[i % traces.length]);
 const fingerprint = (value: unknown) => new Bun.CryptoHasher('sha256').update(JSON.stringify(value)).digest('hex');
 const solo = traces.map(trace => interleaveLevelOne([trace]).results[0]);

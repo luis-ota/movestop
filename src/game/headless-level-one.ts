@@ -15,7 +15,7 @@ import { NavGrid } from './navigation';
 import { createSpawnRandom, FLOOR_GLYPHS, selectSpawnCell } from './spawn';
 
 export const LEVEL_ONE_EXPERIMENT = Object.freeze({
-  id: 'level-one-headless-poc-v8', level: 1, difficulty: 'normal', seed: 0x17_01,
+  id: 'level-one-headless-poc-v9', level: 1, difficulty: 'normal', seed: 0x17_01,
   tickRate: LEVEL_ONE_SCORE_RULES.tickRate, maxTicks: LEVEL_ONE_SCORE_RULES.maxTicks, maxProjectiles: 96, baseHp: 1, upgrades: 0,
 } as const);
 const rules = LEVEL_ONE_EXPERIMENT;
@@ -44,13 +44,18 @@ export type LevelOneOutcome = { kind: 'clear'; ticks: number; elapsedMs: number;
 interface Gunner extends Point { hp: number; cooldown: number; windup: number; angle: number; strafeDir: number; grace: number }
 interface Projectile extends Point { vx: number; vz: number; life: number; player: boolean }
 
-function direction(x: number, z: number, unit: boolean): Point {
+function aimDirection(x: number, z: number): Point {
   if (!Number.isFinite(x) || !Number.isFinite(z)) return { x: 0, z: 0 };
   const largest = Math.max(Math.abs(x), Math.abs(z));
   if (largest === 0) return { x: 0, z: 0 };
   const scaledX = x / largest, scaledZ = z / largest;
   const length = Math.hypot(scaledX, scaledZ);
-  return unit || largest > 1 / length ? { x: scaledX / length, z: scaledZ / length } : { x, z };
+  return { x: scaledX / length, z: scaledZ / length };
+}
+
+export function levelOneMoveIntent(x: number, z: number): Point {
+  if (!Number.isFinite(x) || !Number.isFinite(z)) return { x: 0, z: 0 };
+  return analogMoveVector(Math.max(-1, Math.min(1, x)), Math.max(-1, Math.min(1, z)));
 }
 
 function wallTime(x: number, z: number, dx: number, dz: number, boxes: readonly Box[]): number {
@@ -184,9 +189,8 @@ export function createLevelOneExperiment(options?: Readonly<{ projectileLimitFor
     tick(input: LevelOneIntent): LevelOneOutcome | null {
       if (outcome) return { ...outcome };
       tick++;
-      const boundedMove = direction(input.moveX, input.moveZ, false);
-      const move = analogMoveVector(boundedMove.x, boundedMove.z);
-      const aim = direction(input.aimX, input.aimZ, true);
+      const move = levelOneMoveIntent(input.moveX, input.moveZ);
+      const aim = aimDirection(input.aimX, input.aimZ);
       scale = campaignTimeScale(scale, move.x !== 0 || move.z !== 0 ? 1 : 0, dt);
       player.fireCd = advanceCampaignFireCooldown(player.fireCd, dt);
       if (input.fire === true && (aim.x || aim.z) && player.fireCd === 0) {
