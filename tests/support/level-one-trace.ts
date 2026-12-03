@@ -31,6 +31,10 @@ export function canonicalLevelOneTrace(): ReadonlyArray<Readonly<LevelOneIntent>
 }
 
 export function replayPrototype(inputs: ReadonlyArray<Readonly<LevelOneIntent>>): TraceSample[] {
+  return capturePrototype(inputs).samples;
+}
+
+export function capturePrototype(inputs: ReadonlyArray<Readonly<LevelOneIntent>>) {
   if (TRACE_DT !== 1 / LEVEL_ONE_EXPERIMENT.tickRate) throw new Error('Historical trace requires 60 Hz');
   const game = createLevelOneExperiment();
   let worldSeconds = 0;
@@ -51,7 +55,7 @@ export function replayPrototype(inputs: ReadonlyArray<Readonly<LevelOneIntent>>)
     samples.push(sample());
     if (result) break;
   }
-  return samples;
+  return { samples, outcome: game.snapshot().outcome };
 }
 
 const differentPosition = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z) > 0.02;

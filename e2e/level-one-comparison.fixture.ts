@@ -4,6 +4,8 @@ import { type LevelOneIntent, LEVEL_ONE_EXPERIMENT } from '../src/game/headless-
 import { createSpawnRandom } from '../src/game/spawn';
 import { campaignStars } from '../src/game/campaign-rules';
 import { LEVELS } from '../src/game/levels';
+import { NavGrid } from '../src/game/navigation';
+import { COMPLETION_TRACE_CAP, completionIntent } from '../tests/support/level-one-completion';
 import { COMBAT_SEED, TRACE_CAP, TRACE_DT, TRACE_SPAWN_SEED, type TraceSample } from '../tests/support/level-one-trace';
 
 // TS-private Game members read through this adapter are fixture-only; no live
@@ -18,10 +20,16 @@ interface GameProbe {
   waveIndex: number;
   kills: number;
   levelTime: number;
+  level: { grid: string[] };
+  colliders: Parameters<typeof completionIntent>[1];
 }
 
-function runComparisonTrace(inputs: readonly LevelOneIntent[]) {
-  if (inputs.length > TRACE_CAP) throw new Error('Trace exceeds fixture cap');
+export type BrowserTraceRequest = { kind: 'historical' | 'completion-replay'; inputs: readonly LevelOneIntent[] }
+  | { kind: 'completion-author' };
+
+function runComparisonTrace(request: BrowserTraceRequest) {
+  const limit = request.kind === 'historical' ? TRACE_CAP : COMPLETION_TRACE_CAP;
+  if ('inputs' in request && request.inputs.length > limit) throw new Error('Trace exceeds fixture cap');
   const combat = createSpawnRandom(COMBAT_SEED);
   const canvas = document.createElement('canvas');
   document.body.append(canvas);
@@ -36,6 +44,7 @@ function runComparisonTrace(inputs: readonly LevelOneIntent[]) {
   try {
     game.startLevel(0, false, TRACE_SPAWN_SEED);
     game.beginPlay();
+    const authorNav = request.kind === 'completion-author' ? new NavGrid(probe.level.grid[0].length, probe.level.grid.length) : null;
     function sample(tick: number): TraceSample {
       const { x, z, hp, ammo } = probe.player;
       const state = game.getState();
@@ -49,7 +58,11 @@ function runComparisonTrace(inputs: readonly LevelOneIntent[]) {
         outcome: state === 'won' ? 'clear' : state === 'dying' || state === 'dead' ? 'death' : null };
     }
     const samples = [sample(0)];
-    for (const [i, input] of inputs.entries()) {
+    const captured: LevelOneIntent[] = [];
+    const count = 'inputs' in request ? request.inputs.length : limit;
+    for (let i = 0; i < count; i++) {
+      const input = 'inputs' in request ? request.inputs[i] : completionIntent(samples[i], probe.colliders, authorNav!);
+      captured.push(input);
       game.setTouchMove(input.moveX, input.moveZ);
       game.setTouchAim(input.aimX, input.aimZ);
       game.setTouchFire(input.fire);
@@ -59,7 +72,7 @@ function runComparisonTrace(inputs: readonly LevelOneIntent[]) {
       if (state.outcome) break;
     }
     const last = samples.at(-1)!;
-    return { samples, stars: last.outcome === 'clear' ? campaignStars(last.worldSeconds, LEVELS[0].par) : null };
+    return { samples, inputs: captured, stars: last.outcome === 'clear' ? campaignStars(last.worldSeconds, LEVELS[0].par) : null };
   } finally {
     game.dispose();
     canvas.remove();
