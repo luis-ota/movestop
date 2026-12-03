@@ -15,6 +15,10 @@ import { lstat } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
 import type { Server, ServerWebSocket } from 'bun';
 import { createPaymentService, disabledPayments } from './payments/service';
+import { configureLeaderboard } from './leaderboard/bootstrap';
+import { rankedDuelHandler } from './leaderboard/duel-results';
+import { disabledLeaderboard } from './leaderboard/service';
+import { LEADERBOARD_API, LEADERBOARD_PATH } from '../src/shared/leaderboard';
 
 import { DuelRoom, type ServerPlayer, type SocketData } from './duel-room';
 import { DrainController, DRAIN_MESSAGE, drainHealth, stopAfterSocketClose } from './drain';
@@ -61,6 +65,7 @@ function readBooleanEnv(name: string, fallback: boolean): boolean {
 
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
 const payments = await createPaymentService(process.env);
+const leaderboard = configureLeaderboard(process.env);
 const PORT = readIntegerEnv('PORT', 8788, 1, 65_535);
 /** Hard cap from the protocol/deploy budget: never more than 200 rooms. */
 const MAX_ROOMS = readIntegerEnv('MAX_ROOMS', 200, 1, 200);
@@ -131,6 +136,7 @@ const MIME_TYPES: Record<string, string> = {
 // ---------------------------------------------------------------------------
 
 interface ConnectionData extends SocketData {
+  rankingSession?: string;
   ip: string;
   /** True while this socket owns a slot in ipCounts. */
   counted: boolean;
@@ -201,6 +207,7 @@ function createRoom(privateRoom: boolean): DuelRoom | null {
       code,
       onEmpty: (closed) => removeRoom(closed),
       onClosed: (closed) => removeRoom(closed),
+      onCompleted: rankedDuelHandler(leaderboard, privateRoom),
     });
     rooms.set(code, room);
     if (privateRoom) privateRooms.add(code);
@@ -356,6 +363,7 @@ function handleJoin(ws: ServerWebSocket<ConnectionData>, msg: Record<string, unk
     id: crypto.randomUUID(),
     side,
     name: sanitizeName(msg.name),
+    rankingSession: ws.data.rankingSession,
     skin: typeof msg.skin === 'string' && /^skin-[a-z0-9-]{1,32}$/.test(msg.skin) ? msg.skin : 'skin-ronin',
     ws,
     x: 0,
@@ -763,6 +771,7 @@ function handleWebSocket(
   const now = performance.now();
   const data: ConnectionData = {
     ip,
+    rankingSession: leaderboard?.socketSession(req),
     counted: true,
     lastSeenAt: now,
     lastPingAt: now,
@@ -796,6 +805,10 @@ async function fetchHandler(
 
     if (url.pathname === '/ws') return handleWebSocket(req, server);
     if (url.pathname === '/healthz') return healthResponse(req.method);
+    if (url.pathname === LEADERBOARD_PATH && !leaderboard) return textResponse('Not Found', 404);
+    if (url.pathname === LEADERBOARD_API || url.pathname.startsWith(`${LEADERBOARD_API}/`)) {
+      return leaderboard ? await leaderboard.handle(req, clientIp(req, server, TRUST_PROXY)) : disabledLeaderboard();
+    }
     if (url.pathname.startsWith('/api/payments/')) {
       return payments ? await payments.handle(req, clientIp(req, server, TRUST_PROXY)) : disabledPayments();
     }
@@ -893,7 +906,12 @@ const drain = new DrainController({
     for (const room of [...rooms.values()]) room.close();
     for (const ws of connections) ws.close(1012, 'server restarting');
     // Do not immediately terminate the socket frames just queued above.
-    stopAfterSocketClose({ stop: (force) => server.stop(force), exit: (code) => process.exit(code) });
+    stopAfterSocketClose({ stop: (force) => server.stop(force), exit: (code) => {
+      if (!leaderboard) process.exit(code);
+      void leaderboard.flushResults(3_000).then(pending => {
+        if (pending) warn(`[leaderboard] Shutdown with ${pending} unconfirmed ranking results.`);
+      }).finally(() => process.exit(code));
+    } });
   },
 });
 

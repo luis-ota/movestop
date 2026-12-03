@@ -2,6 +2,22 @@ import { describe, expect, test } from 'bun:test';
 import * as THREE from 'three';
 import { Game } from '../src/game/game';
 import { BossAvatar } from '../src/game/voxel';
+import { CLOCKMAKER } from '../src/game/clockmaker';
+import { DIFFICULTY_ORDER, bossHpFor } from '../src/game/difficulty';
+import { LEVELS } from '../src/game/levels';
+
+// BossAvatar creates a canvas texture; rendering is covered separately in a browser.
+function withCanvasStub(run: () => void): void {
+  const prior = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: {
+    createElement: () => ({ getContext: () => ({ createRadialGradient: () => ({ addColorStop() {} }), fillRect() {} }) }),
+  } });
+  try { run(); }
+  finally {
+    if (prior) Object.defineProperty(globalThis, 'document', prior);
+    else Reflect.deleteProperty(globalThis, 'document');
+  }
+}
 
 // Exercise the real Game prototype without constructing WebGL, DOM or a server.
 function encounter() {
@@ -113,10 +129,10 @@ describe('Clockmaker production integration', () => {
     game.updateBoss(0, 0.1);
     expect((aura.material as THREE.MeshBasicMaterial).opacity).toBe(0.8);
     expect(boss.opening.material.opacity).toBe(0.8);
-    boss.recovery = 0;
-    boss.windup = 2;
+    boss.recovery = 0.05;
     game.updateBoss(0, 0.1);
     expect(aura.visible).toBe(false);
+    expect(boss.opening.visible).toBe(false);
   });
 
   test('local reduced motion keeps both boss opening visuals steady with system motion enabled', () => {
@@ -181,6 +197,236 @@ describe('Clockmaker production integration', () => {
     expect(owned.alive).toBe(false);
     expect(unrelated.alive).toBe(true);
   });
+});
+
+describe('Clockmaker sandbox encounter', () => {
+  test.each(DIFFICULTY_ORDER)('%s plays all three clock and warning patterns from a real spawn', (difficulty) => withCanvasStub(() => {
+    const { game, player } = encounter();
+    Object.assign(game, { boss: null, colliders: [], sandbox: {}, level: {}, halfW: 20, halfH: 20 });
+    game.loadout.difficulty = difficulty;
+    delete game.spawnBullet;
+    delete game.completeLevel;
+    game.sandboxSpawnBoss();
+    const boss = game.boss;
+    const baseHp = LEVELS.find((level) => level.boss)!.boss!.hp;
+    expect(boss.hp).toBe(bossHpFor(baseHp, difficulty));
+    const dt = 1 / 120;
+    const tick = (world: number) => {
+      game.realTime += dt;
+      game.updateHazards(dt, dt * world);
+      game.updateBoss(dt * world, dt);
+    };
+    const until = (world: number, condition: () => boolean) => {
+      for (let i = 0; i < 1200 && !condition(); i++) tick(world);
+      expect(condition()).toBe(true);
+    };
+    const advance = (phase: number) => {
+      for (let i = 0; i < boss.maxHp && boss.phase < phase; i++) game.damageBoss();
+      expect(boss.phase).toBe(phase);
+      expect(boss.opening.visible).toBe(false);
+    };
+    for (const phase of [1, 2, 3] as const) {
+      const world = phase === 1 ? 1 : 0;
+      if (phase !== 3) {
+        const cooldown = boss.cooldown;
+        for (let i = 0; i < 360; i++) tick(1 - world);
+        expect(boss.cooldown).toBe(cooldown);
+      }
+      const seen = new Set<string>();
+      for (let i = 0; i < phase; i++) {
+        until(world, () => boss.windup > 0);
+        const previous = [boss.x, boss.z];
+        const mark = boss.destination.position.clone();
+        const shots = game.bullets.length;
+        expect(boss.destination.visible).toBe(true);
+        expect(boss.opening.visible).toBe(false);
+        const guardedHp = boss.hp;
+        game.damageBoss();
+        expect(boss.hp).toBe(guardedHp);
+        expect(boss.attackMark.visible).toBe(boss.attack === 'freeze');
+        expect(boss.attackLane.visible).toBe(boss.attack !== 'freeze');
+        if (boss.attack !== 'freeze') {
+          expect(boss.fanLanes.filter((lane: THREE.Mesh) => lane.parent!.visible)).toHaveLength(CLOCKMAKER.fanCount[phase - 1]);
+        }
+        const mines = game.hazards.filter((hazard: any) => hazard.bossOwner === boss);
+        expect(mines).toHaveLength(boss.attack === 'mines' ? 3 : 0);
+        expect(mines.every((mine: any) => mine.active && mine.mesh.parent === game.gameGroup && mine.ring.visible && mine.age < mine.duration)).toBe(true);
+        const windup = boss.windup;
+        tick(phase === 3 ? 1 : world);
+        expect(boss.windup).toBeLessThan(windup);
+        expect([boss.x, boss.z]).toEqual(previous);
+        expect(game.bullets).toHaveLength(shots);
+        until(world, () => boss.recovery > 0);
+        expect([boss.x, boss.z]).toEqual([mark.x, mark.z]);
+        expect(boss.avatar.group.position.toArray()).toEqual([mark.x, 0, mark.z]);
+        expect(boss.opening.position.toArray()).toEqual(mark.toArray());
+        expect(boss.destination.visible || boss.attackLane.visible || boss.attackMark.visible).toBe(false);
+        expect(boss.opening.visible).toBe(true);
+        expect(boss.avatar.vulnerabilityAura.visible).toBe(true);
+        expect(boss.cooldown).toBe(CLOCKMAKER.attackCooldown[difficulty][phase - 1]);
+        expect(game.bullets).toHaveLength(shots + (boss.attack === 'freeze' ? 0 : CLOCKMAKER.fanCount[phase - 1]));
+        seen.add(boss.attack);
+        // Leave the warning area; mines should still be live at release, then detonate on their clock.
+        if (mines.length) {
+          expect(mines.every((mine: any) => mine.active)).toBe(true);
+          player.x += 4;
+          until(world, () => mines.every((mine: any) => !mine.active));
+          player.x -= 4;
+        }
+        if (i < phase - 1) {
+          until(world, () => boss.recovery === 0);
+          expect(boss.opening.visible).toBe(false);
+          expect(boss.avatar.vulnerabilityAura.visible).toBe(false);
+        }
+      }
+      expect(seen).toEqual(new Set(['fan', ...(phase >= 2 ? ['mines'] : []), ...(phase === 3 ? ['freeze'] : [])]));
+      if (phase < 3) advance(phase + 1);
+    }
+    const openHp = boss.hp;
+    for (let i = 0; i < openHp; i++) game.damageBoss();
+    expect(boss.alive).toBe(false);
+    expect(game.state).toBe('playing');
+    game.sandboxClear();
+    expect(game.boss).toBeNull();
+    expect(game.bullets).toHaveLength(0);
+    expect(game.hazards).toHaveLength(0);
+  }));
+});
+
+// Run the same frame body as the campaign loop. Keep projectile movement, collision,
+// damage and boss timers unstubbed; only supply inputs and stand-ins for presentation.
+function frameEncounter() {
+  const { game, player } = encounter();
+  Object.assign(game, {
+    boss: null, colliders: [], sandbox: {}, level: {}, halfW: 20, halfH: 20,
+    touchAim: { active: true, x: 0, z: -1 }, getMoveVector: () => ({ x: 1, z: 0 }),
+    updateCamera: () => {}, coins: [], ammoPickups: [], levelTime: 0, hudTimer: 0, slowmo: 0,
+  });
+  Object.assign(player, { vx: 0, vz: 0, stepAcc: 0, parryTime: 0, avatar: { group: new THREE.Group(), animate: () => {} } });
+  delete game.movePlayer;
+  delete game.spawnBullet;
+  game.sandboxSpawnBoss();
+  const boss = game.boss;
+  const dt = 1 / 32;
+  const frame = () => { game.realTime += dt; game.updateGame(dt); };
+  const shot = (x: number, z: number) => {
+    // Start just outside the hit radius. Real projectile motion must carry it in.
+    game.spawnBullet(x - 1.25, z, Math.PI / 2, 17.5, 'player', 0xffffff, 0xffffff, 1, false, null);
+    return game.bullets.at(-1);
+  };
+  const cues = (open: boolean) => {
+    expect(boss.opening.visible).toBe(open);
+    expect(boss.avatar.vulnerabilityAura.visible).toBe(open);
+  };
+  const windup = () => {
+    boss.cooldown = dt / 2;
+    frame();
+    expect(boss.windup).toBeGreaterThan(0);
+  };
+  const releaseNextFrame = () => { boss.windup = dt / 2; };
+  return { game, boss, dt, frame, shot, cues, windup, releaseNextFrame };
+}
+
+describe('Clockmaker campaign frame order', () => {
+  test('release moves the avatar to the marked fan origin after guarded projectile collision', () => withCanvasStub(() => {
+    const { game, boss, dt, frame, shot, cues, windup, releaseNextFrame } = frameEncounter();
+    windup();
+    const mark = boss.destination.position.clone();
+    expect(boss.destination.visible).toBe(true);
+    expect(boss.attackLane.visible).toBe(true);
+    expect(boss.attackLane.position.toArray()).toEqual([mark.x, 0.06, mark.z]);
+    const rayAngles = boss.fanLanes.filter((lane: THREE.Mesh) => lane.parent!.visible)
+      .map((lane: THREE.Mesh) => lane.parent!.rotation.y);
+    expect(rayAngles).toHaveLength(3);
+    cues(false);
+
+    const oldPosition = shot(boss.x, boss.z);
+    const destination = shot(mark.x, mark.z);
+    const hp = boss.hp;
+    releaseNextFrame();
+    frame();
+    // Collision checked the still-guarded old position, not the soon-to-open destination.
+    expect(oldPosition.alive).toBe(false);
+    expect(destination.alive).toBe(true);
+    expect(destination.x).toBeCloseTo(mark.x - 1.25 + 17.5 * dt);
+    expect(boss.hp).toBe(hp);
+    expect(boss.avatar.group.position.toArray()).toEqual([mark.x, 0, mark.z]);
+    expect(boss.opening.position.toArray()).toEqual(mark.toArray());
+    expect(boss.destination.visible).toBe(false);
+    expect(boss.attackLane.visible).toBe(false);
+    cues(true);
+    const fan = game.bullets.filter((bullet: any) => bullet.bossOwner === boss);
+    expect(fan).toHaveLength(rayAngles.length);
+    fan.forEach((bullet: any, index: number) => {
+      const angle = rayAngles[index];
+      expect(bullet.x).toBeCloseTo(mark.x + Math.sin(angle) * CLOCKMAKER.bulletOffset);
+      expect(bullet.z).toBeCloseTo(mark.z + Math.cos(angle) * CLOCKMAKER.bulletOffset);
+      expect(bullet.mesh.position.toArray()).toEqual([bullet.x, 0.55, bullet.z]);
+      expect(Math.atan2(bullet.vx, bullet.vz)).toBeCloseTo(angle);
+      expect(bullet.age).toBe(0); // Shots spawned after this frame's projectile update.
+    });
+  }));
+
+  test('a hit on the final vulnerable frame counts, but the ring and aura are gone by the next hit', () => withCanvasStub(() => {
+    const { boss, dt, frame, shot, cues, windup, releaseNextFrame } = frameEncounter();
+    windup();
+    releaseNextFrame();
+    frame();
+    // Stage the final fraction of the real opening without waiting through its full duration.
+    boss.recovery = dt / 2;
+    const hp = boss.hp;
+    const final = shot(boss.x, boss.z);
+    frame();
+    expect(final.alive).toBe(false);
+    expect(boss.hp).toBe(hp - 1);
+    expect(boss.recovery).toBe(0);
+    cues(false);
+
+    const late = shot(boss.x, boss.z);
+    frame();
+    expect(late.alive).toBe(false);
+    expect(boss.hp).toBe(hp - 1);
+    cues(false);
+  }));
+
+  test('a threshold-crossing projectile closes the opening before the next hit and starts the new telegraph at its own mark', () => withCanvasStub(() => {
+    const { game, boss, dt, frame, shot, cues, windup, releaseNextFrame } = frameEncounter();
+    windup();
+    releaseNextFrame();
+    frame();
+    const landing = boss.destination.position.clone();
+    const threshold = Math.floor(boss.maxHp * 2 / 3);
+    for (let hp = boss.hp; hp > threshold + 1; hp--) shot(landing.x, landing.z);
+    frame();
+    expect(boss.hp).toBe(threshold + 1);
+    expect(boss.phase).toBe(1);
+    expect(boss.recovery).toBeGreaterThan(dt);
+    cues(true);
+
+    const first = shot(landing.x, landing.z);
+    const second = shot(landing.x, landing.z);
+    // Leave time on both clocks, with a tiny cooldown so phase II begins a windup
+    // in the same frame, after the first projectile interrupted the opening.
+    game.timeScale = 0.5;
+    boss.cooldown = dt / 8;
+    frame();
+    expect(first.alive).toBe(false);
+    expect(second.alive).toBe(false);
+    expect(boss.hp).toBe(threshold);
+    expect(boss.phase).toBe(2);
+    expect(boss.recovery).toBe(0);
+    cues(false);
+    expect(boss.avatar.group.position.toArray()).toEqual([landing.x, 0, landing.z]);
+    expect(boss.opening.position.toArray()).toEqual(landing.toArray());
+    expect(boss.windup).toBe(CLOCKMAKER.windup[1]);
+    expect(boss.attack).toBe('mines');
+    expect(boss.destination.visible).toBe(true);
+    expect(boss.attackLane.visible).toBe(true);
+    const nextMark = boss.destination.position;
+    expect(nextMark.equals(landing)).toBe(false);
+    expect(boss.attackLane.position.toArray()).toEqual([nextMark.x, 0.06, nextMark.z]);
+    expect(boss.fanLanes.filter((lane: THREE.Mesh) => lane.parent!.visible)).toHaveLength(5);
+  }));
 });
 
 describe('Clockmaker GPU resource lifecycle', () => {

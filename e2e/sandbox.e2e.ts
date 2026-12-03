@@ -978,18 +978,20 @@ async function finalBossInSandbox(page: Page): Promise<void> {
     const g = (window as any).__MOVESTOP__.game;
     return { alive: Boolean(g.boss?.alive), bar: g.bossBar() };
   });
-  check('tecla B cria o Relojoeiro', spawned.alive && spawned.bar.name === 'O Relojoeiro', spawned);
+  check('B spawns Clockmaker', spawned.alive && spawned.bar.name === 'O Relojoeiro', spawned);
   const killed = await page.evaluate(() => {
     const g = (window as any).__MOVESTOP__.game;
+    // Stage one hit left in the final opening; a guarded Clockmaker cannot take damage.
+    g.boss.phase = 3;
     g.boss.hp = 1;
-    g.boss.recovery = 1; // the reworked Relojoeiro only takes hits in his opening
+    g.boss.recovery = 1;
     g.damageBoss();
     return { state: g.state, bossAlive: g.boss.alive };
   });
-  check('matar o chefe no sandbox não encerra a arena', killed.state === 'playing' && !killed.bossAlive, killed);
+  check('defeating Clockmaker does not end the sandbox', killed.state === 'playing' && !killed.bossAlive, killed);
   await page.evaluate(() => (window as any).__MOVESTOP__.game.sandboxClear());
   const cleared = await page.evaluate(() => (window as any).__MOVESTOP__.game.boss);
-  check('limpar arena remove o chefe', cleared === null, {});
+  check('clearing the arena removes Clockmaker', cleared === null, {});
 }
 
 /** The special's charge carries into the next level, a share per difficulty (70% on Hard). */

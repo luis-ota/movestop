@@ -29,15 +29,13 @@ or the 25-second deadline expires; remaining rooms then close without a
 fabricated result. A graceful socket stop allows up to 500 ms for pending close
 frames, but delivery is not guaranteed. There is no persistent queue or room migration.
 
-The Coolify application setting `stop_grace_period` was saved as 40 seconds and
-verified through its supported API field. Previous deployment logs showed a
-30-second stop timeout; the next deployment must verify that Coolify actually
-uses 40 seconds. The first rollout replaces the older process, which does not
-implement drain, so it can verify startup and the effective stop command but
-not graceful draining. A subsequent controlled replacement of a drain-capable
-process is needed to test active rounds, WebSocket survival and the 25-second
-deadline. Existing WebSocket survival during deployment remains unverified;
-do not promise uninterrupted games.
+Coolify's `stop_grace_period` is set to 40 seconds and a previous deployment log
+confirmed `docker stop --timeout=40`. Release `3cf9b603b7056dfbc079d784a655e2b35bee0346`
+includes the drain and retry. The previous controlled probe expired at 180 seconds,
+roughly six minutes before the old process received SIGTERM. A transient public
+502 and subsequent recovery did not verify an active round. Use the
+[controlled same-SHA drain runbook](DRAIN-VALIDATION.md) for acceptance; do not
+promise uninterrupted games.
 
 Traefik
 may stop routing new requests to an unhealthy backend, but existing upgraded

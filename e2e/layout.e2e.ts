@@ -38,6 +38,11 @@ const CASES: Case[] = [
   { name: 'desktop 1280×720', options: { viewport: { width: 1280, height: 720 } } },
   { name: 'desktop 1366×768', options: { viewport: { width: 1366, height: 768 } } },
   { name: 'notebook 1024×640', options: { viewport: { width: 1024, height: 640 } } },
+  { name: 'desktop full HD 1920×1080', options: { viewport: { width: 1920, height: 1080 } } },
+  // short and narrow windows: main reflows the HUD for heights up to 440 px and widths up to 440/680 px
+  { name: 'desktop baixo 960×440', options: { viewport: { width: 960, height: 440 } } },
+  { name: 'desktop baixo 800×420', options: { viewport: { width: 800, height: 420 } } },
+  { name: 'janela estreita 420×800', options: { viewport: { width: 420, height: 800 } } },
   { name: 'celular 740×360', options: phone(740, 360) },
   { name: 'celular 844×390', options: phone(844, 390) },
   { name: 'celular 915×412', options: phone(915, 412) },

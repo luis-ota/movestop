@@ -232,3 +232,50 @@ test('touch aim release never releases a held fire source in campaign or duel', 
   setTouchAim(campaign, duel, 0, 0);
   expect(fire).toBe(true);
 });
+
+test('repeated touch-fire cleanup releases only touch intent in campaign and duel', () => {
+  for (const mode of ['campaign', 'duel'] as const) {
+    const fireEvents: boolean[] = [];
+    let shots = 0;
+    const recordFire = (on: boolean) => { fireEvents.push(on); };
+    const shoot = () => { shots++; };
+    const campaign = new CampaignInput({
+      setTouchMove: () => {}, setTouchAim: () => {}, inputShoot: shoot,
+      setTouchFire: recordFire, setPointerAimActive: () => {}, setPointerPosition: () => {},
+    });
+    const client = { setFiring: recordFire, action: (kind: string) => { if (kind === 'shoot') shoot(); } };
+    const game = { setDuelFiring: () => {}, duelLocalAction: () => {} };
+    const duel = new DuelInput(client as unknown as DuelClient, game as unknown as Game);
+    const setFire = (source: 'touch' | 'controller' | 'mouse' | 'keyboard', on: boolean) => {
+      if (mode === 'campaign') campaign.setFire(source, on);
+      else duel.setFiring(on, source);
+    };
+    const resetTouchFire = () => {
+      setFire('touch', false);
+      setFire('touch', false);
+    };
+
+    resetTouchFire();
+    expect(fireEvents).toEqual([]);
+    expect(shots).toBe(0);
+
+    for (const other of ['controller', 'mouse', 'keyboard'] as const) {
+      fireEvents.length = 0;
+      shots = 0;
+      setFire(other, true);
+      setFire('touch', true);
+      resetTouchFire();
+      expect(fireEvents).toEqual([true]);
+      expect(shots).toBe(1);
+      setFire(other, false);
+      expect(fireEvents).toEqual([true, false]); // Touch did not stay latched.
+    }
+
+    fireEvents.length = 0;
+    shots = 0;
+    setFire('touch', true);
+    resetTouchFire();
+    expect(fireEvents).toEqual([true, false]);
+    expect(shots).toBe(1);
+  }
+});

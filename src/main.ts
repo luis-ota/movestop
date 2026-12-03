@@ -17,6 +17,7 @@ import { setTouchAim } from './game/touch-aim';
 import { OnlineUI } from './ui/online';
 import { createDuelForfeit } from './ui/duel-forfeit';
 import type { DuelSnapshot } from './shared/duel';
+import { LEADERBOARD_PATH } from './shared/leaderboard';
 import { installKeyboardMapping } from './game/keyboard-mapping';
 import { guardGlobalKeyDown } from './game/keyboard-context';
 import { loadControls, padKey } from './game/control-preferences';
@@ -158,7 +159,7 @@ function syncFullscreenButton(): void {
   const doc = document as Document & { webkitFullscreenElement?: Element | null };
   const full = Boolean(doc.fullscreenElement || doc.webkitFullscreenElement);
   document.querySelectorAll<HTMLElement>('[data-touch="fullscreen"]').forEach((button) => {
-    button.setAttribute('aria-label', full ? 'Sair da tela cheia' : 'Tela cheia');
+    button.setAttribute('aria-label', full ? 'Exit fullscreen' : 'Fullscreen');
     button.classList.toggle('is-full', full);
   });
 }
@@ -347,7 +348,8 @@ ui.setLevel(currentLevelId);
 ui.setMuted(save.muted);
 audio.setMuted(save.muted);
 game.setEconomy(save.economy);
-ui.showMenu();
+if (window.location.pathname === LEADERBOARD_PATH) ui.showLeaderboard();
+else ui.showMenu();
 
 document.getElementById('boot')?.classList.add('gone');
 

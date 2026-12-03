@@ -21,13 +21,28 @@ describe('accessibility settings normalization', () => {
   test('rejects unknown and duplicate keys without losing actions', () => {
     const settings = normalizeSettings({ keys: { up: 'Escape', down: 'KeyA', left: 'KeyZ', right: 'KeyZ' } });
     expect(settings.keys.up).toBe('KeyW');
-    expect(settings.keys.down).toBe('KeyS');
+    expect(settings.keys.down).toBe('KeyA');
+    expect(settings.keys.left).toBe('KeyB');
+    expect(settings.keys.right).toBe('KeyD');
     expect(new Set(ACTIONS.map((action) => settings.keys[action])).size).toBe(ACTIONS.length);
   });
 
   test('reserves M for mute, including in persisted settings', () => {
     expect(KEY_OPTIONS).not.toContain('KeyM');
     expect(normalizeSettings({ keys: { ...DEFAULT_KEYS, slash: 'KeyM' } }).keys.slash).toBe('KeyF');
+  });
+
+  test('reserves Tab for focus navigation and recovers persisted Tab bindings', () => {
+    expect(KEY_OPTIONS).not.toContain('Tab');
+    const remapped = { ...DEFAULT_KEYS, up: 'KeyS', down: 'KeyW', slash: 'KeyZ' };
+    expect(normalizeSettings({ keys: { ...remapped, shoot: 'Tab' } }).keys).toEqual(remapped);
+  });
+
+  test('uses a free spare when a migrated Tab binding has an occupied default', () => {
+    const keys = { ...DEFAULT_KEYS, up: 'KeyS', down: 'KeyW', slash: 'Space', shoot: 'Tab' };
+    const normalized = normalizeSettings({ keys }).keys;
+    expect(normalized).toEqual({ ...keys, shoot: 'KeyB' });
+    expect(normalizeSettings({ keys: normalized }).keys).toEqual(normalized);
   });
 
   test('maps new keys and suppresses old bindings without disabling default aliases', () => {

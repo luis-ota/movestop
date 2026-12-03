@@ -116,7 +116,7 @@ body {
   display: block;
   width: 100%;
   height: 100%;
-  touch-action: none;
+  touch-action: pinch-zoom;
   outline: none;
 }
 
@@ -1564,16 +1564,40 @@ body.touch .brief-actions .brief-fullscreen {
    segment is the damage just taken and catches up after a beat. Flat
    colours and transforms only: nothing here re-blurs the live game. */
 .boss-bar {
-  position: absolute;
-  /* centred with auto margins: the HUD's entrance animation owns transform */
-  left: 0;
-  right: 0;
-  margin-inline: auto;
-  bottom: calc(max(12px, env(safe-area-inset-bottom)) + 78px);
-  width: min(640px, 46vw);
+  /* the middle item of the HUD's bottom row, between the world-time meter and
+     the radar/hints: the row shares the width, so it can never cover them */
+  position: relative;
+  flex: 0 1 640px;
+  min-width: 0;
+  align-self: flex-end;
+  margin-bottom: 8px;
   z-index: 4;
   pointer-events: none;
 }
+/* wide windows: three columns with equal sides, so the bar stays centred
+   even though the hints are wider than the time meter (they wrap instead).
+   The bar leaves the sides ~44rem in all, so larger text (zoom, the root
+   text setting) shrinks the bar rather than stacking the hints into a tower */
+@media (min-width: 681px) {
+  body:not(.touch) .hud-bottom {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, min(640px, 46vw, calc(100vw - 44rem))) minmax(0, 1fr);
+    align-items: end;
+  }
+  body:not(.touch) .hud-bottom .time-meter { grid-column: 1; justify-self: start; max-width: 100%; min-width: 0; }
+  body:not(.touch) .hud-bottom .boss-bar { grid-column: 2; width: 100%; }
+  body:not(.touch) .hud-bottom .hud-tools { grid-column: 3; justify-self: end; }
+}
+/* narrow and tall windows: the bar takes a line of its own above the row,
+   only while it is shown (the row itself never wraps) */
+@media (max-width: 680px) and (min-height: 441px) {
+  body:not(.touch) .hud-bottom:has(.boss-bar:not([hidden])) { flex-wrap: wrap; }
+  body:not(.touch) .hud-bottom .boss-bar { order: -1; flex-basis: 100%; margin-bottom: 2px; }
+}
+/* narrow and short windows (e.g. 200% zoom): UI.placeBossBar moves the bar
+   into the top row's centre lane, which is free during a boss fight */
+.hud-center .boss-bar { width: min(440px, 100%); margin: 0; }
+.hud-center .boss-name { font-size: 12px; }
 .boss-head {
   display: flex;
   align-items: baseline;
@@ -3892,6 +3916,10 @@ html.accessibility-reduced-motion .flash-special { display: none; }
 /* on touch the bar sits between the thumbs, just above the world-time meter */
 @media (pointer: coarse) {
   body.touch .boss-bar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    margin-inline: auto;
     bottom: calc(max(12px, env(safe-area-inset-bottom)) + 56px);
     width: min(400px, 40vw);
   }
@@ -3934,6 +3962,85 @@ html.accessibility-reduced-motion .flash-special { display: none; }
 }
 
 .online-hud .online-forfeit { min-height: 44px; }
+
+/* Keep readable HUD text on dark surfaces even over a bright scene. */
+.hud-screen { --gold: #e8c984; }
+.hud-screen .unarmed-tag,
+.hud-screen .hud-hints [data-binding],
+.online-hud .online-world b,
+.online-hud .online-focus-head b,
+.online-hud .online-forfeit { font-size: 0.75rem; }
+.hud-screen .abilities, .hud-screen .focus-meter { width: 12rem; max-width: 100%; }
+.hud-screen .ability, .hud-screen .focus-head, .hud-screen .time-meter .tm-head { flex-wrap: wrap; }
+.hud-screen .ab-bar { min-width: 2em; }
+.hud-screen .hud-objective .obj-main { display: block; text-align: center; }
+.hud-screen .hud-objective .obj-label, .hud-screen .hud-objective .obj-main,
+.hud-screen .hud-hints .hint-row { white-space: normal; overflow-wrap: anywhere; }
+.hud-screen .hud-hints .hint-row { display: block; }
+.hud-screen .hud-hints [data-binding] { display: inline; }
+.hud-screen .hud-hints { max-width: min(30rem, 65vw); }
+.hud-screen .hud-right .icon-btn:focus-visible,
+.touch-ui button:focus-visible,
+.online-hud .online-forfeit:focus-visible {
+  /* Two tones remain visible against both the control and the moving stage. */
+  outline: 2px solid #fff7e6;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px #172320, 0 0 0 6px #172320;
+}
+.touch-ui .touch-btn { background-color: #0d1412e6; color: #fff7e6; }
+.touch-ui .aim-hint {
+  padding: 3px 6px;
+  background: #172320;
+  color: #fff7e6;
+  font-size: 0.75rem;
+  text-shadow: none;
+  opacity: 1;
+}
+.touch-ui .t-iai:not(.ready) { opacity: 1; }
+.touch-ui .t-iai.ready { background-color: #46351a; }
+.touch-ui .touch-btn.pressed { background-color: #34423d; }
+.touch-ui .t-dash.cooling, .touch-ui .t-parry.cooling {
+  background: radial-gradient(circle, #0d1412 60%, transparent 62%),
+    conic-gradient(#e8c984 var(--touch-ready), #0d1412 0);
+}
+.online-hud .online-forfeit { min-width: 44px; }
+
+@media (max-width: 680px) {
+  .hud-center .hud-objective { display: flex; max-width: 100%; }
+  body:not(.touch) .hud-hints { display: flex; }
+}
+@media (max-height: 440px) {
+  .hud-screen .radar { width: 64px; height: 64px; }
+}
+@media (max-width: 440px) {
+  .hud-top { grid-template-columns: minmax(0, 1fr) max-content; }
+  .hud-center { grid-column: 1 / -1; grid-row: 2; }
+  .hud-right { grid-column: 2; grid-row: 1; flex-wrap: wrap; justify-content: flex-end; max-width: 190px; }
+}
+.hud-left { min-width: 0; }
+.hud-screen .ammo-card { max-width: 100%; }
+.hud-screen .ability { display: grid; grid-template-columns: minmax(0, 1fr) max-content; overflow-wrap: anywhere; }
+.hud-screen .ab-bar { grid-column: 1 / -1; width: 100%; }
+.hud-screen.active > .hud-top,
+.hud-screen.active > .hud-bottom { animation: none; }
+@media (max-height: 440px) {
+  body:not(.touch) .hud-bottom {
+    position: absolute;
+    inset: auto max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  }
+  .hud-screen .hud-tools { flex-direction: row; }
+  .hud-screen .radar { flex: none; }
+  .hud-screen .hud-hints { gap: 3px 6px; }
+  .hud-screen .hud-left { gap: 4px; }
+}
+
+body.touch .hud-screen .abilities { display: none; }
+body.touch .hud-screen .focus-meter { width: max(92px, 8em); }
+body.touch .hud-screen .focus-key { display: none; }
+body.touch .t-fullscreen { min-width: 44px; min-height: 44px; }
+/* On narrow touch screens the right-side stats can wrap. Keep their controls
+   operable even where the transparent drag-to-aim surface begins. */
+body.touch .hud-top { position: relative; z-index: 12; }
 
 /* Gameplay announcements occupy a separate central lane, above the bottom
    meters and between the thumb controls. Menus retain their normal toast area. */

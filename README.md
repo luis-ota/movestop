@@ -91,6 +91,8 @@ bun run dev        # Vite em :5173; /ws é proxiado para :8788
 - **Revanche** volta para a fila e cria uma nova sala; não preserva a dupla nem o placar anterior.
 - O servidor valida Origin, limita conexões/IP, tamanho de mensagem, taxa e sequência; cooldowns, munição, foco e acertos são todos checados no servidor.
 - Em produção, use TLS (`wss://`) atrás de um proxy, `ALLOWED_ORIGINS`, `NODE_ENV=production` e o `Dockerfile`. Veja `docs/ONLINE.md`.
+
+The optional [duel leaderboard](docs/LEADERBOARD.md) is disabled by default. Guest play does not require a Google account.
 - **Limitations:** duel rooms are ephemeral and in memory; there are no player accounts, ranking, reconnect, spectators or chat. Campaign progress and earned coins remain local and editable. The optional payment service has a separate paid wallet, signed Stripe webhooks and recovery keys; it does not change duel simulation. See [payment release gates](docs/PAYMENTS.md) before enabling real charges.
 
 ## Estrutura
