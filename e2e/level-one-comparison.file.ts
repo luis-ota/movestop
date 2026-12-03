@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { canonicalLevelOneTrace, capturePrototype, compareLevelOneTraces, replayPrototype } from '../tests/support/level-one-trace';
-import { COMPLETION_TRACE_CAP, completionReport } from '../tests/support/level-one-completion';
+import { COMPLETION_TRACE_CAP, completionReport, EMPTY_FIRE_TRACE } from '../tests/support/level-one-completion';
 import type { BrowserLevelOneTrace, BrowserTraceRequest } from './level-one-comparison.fixture';
 
 const args = Bun.argv.slice(2);
@@ -72,4 +72,12 @@ try {
     completion: completionReport(replay.samples, replay.stars, headless.samples, headless.outcome) }));
   assert.deepEqual(replay, authored, 'Frozen completion inputs must reproduce the browser-authored attempt');
   if (args.length) await Bun.write(args[1], `${encoded}\n`);
+
+  const emptyBrowser = await capture({ kind: 'completion-replay', inputs: EMPTY_FIRE_TRACE });
+  const emptyHeadless = capturePrototype(EMPTY_FIRE_TRACE);
+  console.log(JSON.stringify({ trace: 'stationary held fire through empty ammo', inputTicks: EMPTY_FIRE_TRACE.length,
+    comparison: compareLevelOneTraces(emptyBrowser.samples, emptyHeadless.samples),
+    completion: completionReport(emptyBrowser.samples, emptyBrowser.stars, emptyHeadless.samples, emptyHeadless.outcome) }));
+  assert.equal(emptyBrowser.samples.at(-1)?.player.ammo, 0, 'The browser fixture must exhaust ammunition');
+  assert.equal(emptyHeadless.samples.at(-1)?.player.ammo, 0, 'The prototype fixture must exhaust ammunition');
 } finally { await browser.close(); }

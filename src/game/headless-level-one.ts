@@ -1,7 +1,8 @@
 /** Offline experiment only. Not imported by the client or server entry points. */
 import { arenaCollider, omitArenaCover } from './arena-colliders';
 import { advanceCampaignFireCooldown, CAMPAIGN_EMPTY_FIRE_COOLDOWN, CAMPAIGN_FIRE_COOLDOWN, CAMPAIGN_MOVE_SPEED,
-  CAMPAIGN_PLAYER_RADIUS, CAMPAIGN_WAVE_DELAY_SECONDS, campaignStars, campaignTimeScale, damp } from './campaign-rules';
+  CAMPAIGN_PLAYER_RADIUS, CAMPAIGN_WAVE_DELAY_SECONDS, campaignTimeScale, damp } from './campaign-rules';
+import { LEVEL_ONE_SCORE_RULES, projectLevelOneScore } from './ranked-level-one-score';
 import { enemyHpFor, getDifficulty, playerMaxHpFor, startingAmmoFor } from './difficulty';
 import { consumeEnemySpawnGrace, ENEMY_SPAWN_GRACE_SECONDS, initialEnemyFireDelay, initialEnemyStrafe } from './enemy-activation';
 import { clearEnemySight, steerKitingEnemy } from './enemy-steering';
@@ -15,7 +16,7 @@ import { createSpawnRandom, FLOOR_GLYPHS, selectSpawnCell } from './spawn';
 
 export const LEVEL_ONE_EXPERIMENT = Object.freeze({
   id: 'level-one-headless-poc-v7', level: 1, difficulty: 'normal', seed: 0x17_01,
-  tickRate: 60, maxTicks: 3600, maxProjectiles: 96, baseHp: 1, upgrades: 0,
+  tickRate: LEVEL_ONE_SCORE_RULES.tickRate, maxTicks: LEVEL_ONE_SCORE_RULES.maxTicks, maxProjectiles: 96, baseHp: 1, upgrades: 0,
 } as const);
 const rules = LEVEL_ONE_EXPERIMENT;
 const level = expandLevel(LEVELS[0], 9);
@@ -217,8 +218,9 @@ export function createLevelOneExperiment(options?: Readonly<{ projectileLimitFor
         if (!outcome && player.hp <= 0) outcome = { kind: 'death', ticks: tick };
         if (!outcome && enemies.every(enemy => enemy.hp === 0)) {
           if (wave + 1 === level.waves.length) {
-            const elapsedMs = Math.ceil((tick * 1000) / rules.tickRate);
-            outcome = { kind: 'clear', ticks: tick, elapsedMs, stars: campaignStars(elapsedMs / 1000, level.par) };
+            const score = projectLevelOneScore({ kind: 'clear', ticks: tick });
+            if (!score) throw new Error('Simulation finished outside the Level 1 score rules');
+            outcome = { kind: 'clear', ticks: tick, elapsedMs: score.elapsedMs, stars: score.stars };
           } else if (nextWave === -1) nextWave = tick + Math.ceil(CAMPAIGN_WAVE_DELAY_SECONDS * rules.tickRate);
           else if (tick >= nextWave) { wave++; nextWave = -1; spawnWave(); }
         }

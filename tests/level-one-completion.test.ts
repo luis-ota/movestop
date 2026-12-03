@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test';
 import { arenaCollider } from '../src/game/arena-colliders';
+import { createLevelOneExperiment } from '../src/game/headless-level-one';
 import { NavGrid } from '../src/game/navigation';
-import { completionIntent, completionReport } from './support/level-one-completion';
+import { completionIntent, completionReport, EMPTY_FIRE_TRACE } from './support/level-one-completion';
 import { canonicalLevelOneTrace, capturePrototype, type TraceSample } from './support/level-one-trace';
 
 const initial = (): TraceSample => capturePrototype([]).samples[0];
@@ -26,6 +27,7 @@ test('a real non-terminal prototype replay does not fabricate a score or an agre
   const result = completionReport(replay.samples, null, replay.samples, replay.outcome);
   expect(result.verdictAgreement).toBe('not comparable: missing terminal verdict');
   expect(result.terminalTickDelta).toBeNull();
+  expect(result.rankedProjection).toMatchObject({ browser: null, prototype: null });
   expect(result.prototype).toMatchObject({ lastTick: 687, verdict: null, kills: 0, finalWave: 1,
     terminalTick: null, firstKillTick: null, firstWaveTransitionTick: null, elapsedMsFromTicks: null, starsFromTicks: null });
 });
@@ -42,10 +44,31 @@ test('the reporter compares terminal verdicts independently from incompatible sc
   expect(result.verdictAgreement).toBe('same terminal verdict');
   expect(result.terminalTickDelta).toBe(-60);
   expect(result.scoring).toStartWith('not comparable');
+  expect(result.rankedProjection).toMatchObject({ agreement: 'different projected scores',
+    browser: { elapsedMs: 4000, stars: 3 }, prototype: { elapsedMs: 5000, stars: 3 } });
   expect(result.browser).toMatchObject({ terminalTick: 240, firstKillTick: 60, firstWaveTransitionTick: 120,
     worldSeconds: 3, starsFromWorldTime: 3 });
   expect(result.prototype).toMatchObject({ terminalTick: 300, elapsedMsFromTicks: 5000, starsFromTicks: 3 });
   const death = completionReport([start, { ...browserEnd, outcome: 'death' }], null, [start, prototypeEnd], outcome);
   expect(death.verdictAgreement).toBe('different terminal verdicts');
   expect(death.browser.starsFromWorldTime).toBeNull();
+  expect(death.rankedProjection.browser).toBeNull();
+  const same = completionReport([start, { ...prototypeEnd, worldSeconds: 1, activeSeconds: 99 }], 1,
+    [start, prototypeEnd], outcome);
+  expect(same.rankedProjection).toMatchObject({ agreement: 'same projected score',
+    browser: { elapsedMs: 5000, stars: 3 }, prototype: { elapsedMs: 5000, stars: 3 } });
+});
+
+test('stationary held fire exhausts ammunition and observes the dry-fire boundary without scoring', () => {
+  const replay = capturePrototype(EMPTY_FIRE_TRACE);
+  expect(replay.samples[104].player.ammo).toBe(1);
+  expect(replay.samples[105].player.ammo).toBe(0);
+  expect(replay.samples.at(-1)).toMatchObject({ tick: 150, wave: 1, kills: 0, outcome: null, player: { ammo: 0 } });
+  expect(replay.outcome).toBeNull();
+  const game = createLevelOneExperiment();
+  for (const [i, input] of EMPTY_FIRE_TRACE.entries()) {
+    game.tick(input);
+    if (i + 1 === 118 || i + 1 === 132) expect(game.snapshot().player.fireCd).toBe(0.22);
+    if (i + 1 === 131) expect(game.snapshot().player.fireCd).toBeCloseTo(0.22 - 13 / 60, 12);
+  }
 });

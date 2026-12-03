@@ -2,9 +2,12 @@ import { clearEnemySight } from '../../src/game/enemy-steering';
 import type { LevelOneIntent, LevelOneOutcome } from '../../src/game/headless-level-one';
 import type { Box } from '../../src/game/movement';
 import type { NavGrid } from '../../src/game/navigation';
+import { projectLevelOneScore } from '../../src/game/ranked-level-one-score';
 import type { TraceSample } from './level-one-trace';
 
 export const COMPLETION_TRACE_CAP = 1800;
+export const EMPTY_FIRE_TRACE = Object.freeze(Array.from({ length: 150 }, () =>
+  Object.freeze({ moveX: 0, moveZ: 0, aimX: 0, aimZ: -1, fire: true })));
 type Cover = Box & { kind: string };
 
 /** Fixture-only controller; reads geometry and emits ordinary movement/aim/fire. */
@@ -39,11 +42,20 @@ export function completionReport(browser: readonly TraceSample[], browserStars: 
       finalWave: end.wave, kills: end.kills, activeSeconds: end.activeSeconds, worldSeconds: end.worldSeconds };
   }
   const a = progress(browser), b = progress(prototype);
+  // Use observed verdicts and their own tick indices, not world time or stars.
+  const browserProjection = projectLevelOneScore({ kind: a.verdict ?? '', ticks: a.lastTick });
+  const prototypeProjection = projectLevelOneScore({ kind: b.verdict ?? '', ticks: b.lastTick });
   return {
     verdictAgreement: a.verdict === null || b.verdict === null ? 'not comparable: missing terminal verdict'
       : a.verdict === b.verdict ? 'same terminal verdict' : 'different terminal verdicts',
     terminalTickDelta: a.terminalTick === null || b.terminalTick === null ? null : a.terminalTick - b.terminalTick,
     scoring: 'not comparable: browser world time and prototype active ticks use different scoring clocks',
+    rankedProjection: {
+      browser: browserProjection, prototype: prototypeProjection,
+      agreement: !browserProjection || !prototypeProjection ? 'not comparable: missing projected clear score'
+        : browserProjection.elapsedMs === prototypeProjection.elapsedMs && browserProjection.stars === prototypeProjection.stars
+          ? 'same projected score' : 'different projected scores',
+    },
     browser: { ...a, starsFromWorldTime: a.verdict === 'clear' ? browserStars : null },
     prototype: { ...b, elapsedMsFromTicks: prototypeOutcome?.kind === 'clear' ? prototypeOutcome.elapsedMs : null,
       starsFromTicks: prototypeOutcome?.kind === 'clear' ? prototypeOutcome.stars : null },
