@@ -1,7 +1,19 @@
 import type { LevelOneIntent } from '../../src/game/headless-level-one';
 import type { TraceSample } from './level-one-trace';
 import frozenInputs from '../fixtures/level-one-b29869c-no-fire.json';
-import deathCandidate from '../fixtures/level-one-full-stick-death.json';
+import fullStickInputs from '../fixtures/level-one-full-stick-death.json';
+
+export const DEATH_AUTHOR_CAP = 650;
+
+/** Approach a live gunner without firing; strafe when close to stay in motion. */
+export function deathApproachIntent(tick: number, player: TraceSample['player'], enemies: TraceSample['enemies']): LevelOneIntent {
+  const target = enemies[0];
+  let x = tick < 95 || !target ? 0 : target.x - player.x;
+  let z = tick < 95 || !target ? -1 : target.z - player.z;
+  if (tick >= 95 && Math.hypot(x, z) < 1) [x, z] = [z, -x];
+  const length = Math.hypot(x, z) || 1;
+  return { moveX: x / length, moveZ: z / length, aimX: 0, aimZ: -1, fire: false };
+}
 
 export interface BrowserDefeatObservation {
   tick: number;
@@ -23,9 +35,9 @@ export function historicalNoFireInputs(): readonly Readonly<LevelOneIntent>[] {
   return freezeNoFire(frozenInputs);
 }
 
-/** Full-stick prototype candidate; Chromium must independently observe lethal damage. */
-export function levelOneDeathInputs(): readonly Readonly<LevelOneIntent>[] {
-  return freezeNoFire(deathCandidate);
+/** Former death candidate; the real browser observed friendly fire and no defeat. */
+export function historicalFullStickInputs(): readonly Readonly<LevelOneIntent>[] {
+  return freezeNoFire(fullStickInputs);
 }
 
 function freezeNoFire(inputs: readonly number[][]): readonly Readonly<LevelOneIntent>[] {

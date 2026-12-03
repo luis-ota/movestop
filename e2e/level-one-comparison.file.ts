@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
+import { isDeepStrictEqual } from 'node:util';
 import { chromium } from 'playwright';
 import { canonicalLevelOneTrace, capturePrototype, compareLevelOneTraces, replayPrototype } from '../tests/support/level-one-trace';
 import { assertEmptyFireTrace, COMPLETION_TRACE_CAP, completionReport, EMPTY_FIRE_TRACE } from '../tests/support/level-one-completion';
-import { assertBrowserProjectileDeath, historicalNoFireInputs, levelOneDeathInputs } from '../tests/support/level-one-death';
+import { assertBrowserProjectileDeath, DEATH_AUTHOR_CAP, historicalFullStickInputs, historicalNoFireInputs } from '../tests/support/level-one-death';
 import type { BrowserLevelOneTrace, BrowserTraceRequest } from './level-one-comparison.fixture';
 
 const args = Bun.argv.slice(2);
@@ -103,13 +104,42 @@ try {
   assert.equal(noFireReport.rankedProjection.browser, null);
   assert.equal(noFireReport.rankedProjection.prototype, null);
 
-  const deathInputs = levelOneDeathInputs();
+  const fullStick = historicalFullStickInputs();
+  const fullStickBrowser = await capture({ kind: 'completion-replay', inputs: fullStick });
+  const fullStickHeadless = capturePrototype(fullStick);
+  const fullStickReport = completionReport(fullStickBrowser.samples, fullStickBrowser.stars, fullStickHeadless.samples, fullStickHeadless.outcome);
+  console.log(JSON.stringify({ trace: 'historical full-stick friendly fire', inputTicks: fullStick.length,
+    comparison: compareLevelOneTraces(fullStickBrowser.samples, fullStickHeadless.samples), completion: fullStickReport }));
+  for (const samples of [fullStickBrowser.samples, fullStickHeadless.samples]) {
+    assert.equal(samples.length, fullStick.length + 1);
+    assert.equal(samples[432].kills, 0);
+    assert.equal(samples[432].enemyShots, 2);
+    assert.equal(samples[433].kills, 1);
+    assert.equal(samples[433].enemyShots, 1);
+    const last = samples.at(-1)!;
+    assert.equal(last.outcome, null);
+    assert.equal(last.player.hp, 1);
+  }
+  assert.deepEqual(fullStickBrowser.defeats, []);
+  assert.equal(fullStickReport.rankedProjection.browser, null);
+  assert.equal(fullStickReport.rankedProjection.prototype, null);
+
+  const deathAuthored = await capture({ kind: 'death-author' });
+  const deathInputs = Object.freeze(deathAuthored.inputs.map(input => Object.freeze(input)));
+  const deathHash = new Bun.CryptoHasher('sha256').update(JSON.stringify(deathInputs)).digest('hex');
   const deathBrowser = await capture({ kind: 'completion-replay', inputs: deathInputs });
   const deathHeadless = capturePrototype(deathInputs);
   const deathReport = completionReport(deathBrowser.samples, deathBrowser.stars, deathHeadless.samples, deathHeadless.outcome);
-  console.log(JSON.stringify({ trace: 'full-stick no-fire death candidate', inputTicks: deathInputs.length,
+  const exactBrowserReplay = isDeepStrictEqual(deathBrowser, deathAuthored);
+  console.log(JSON.stringify({ trace: 'browser-authored no-fire defeat', inputTicks: deathInputs.length, sha256: deathHash,
+    exactBrowserReplay, authoredTerminal: deathAuthored.samples.at(-1), authoredDefeats: deathAuthored.defeats,
     browserDefeats: deathBrowser.defeats,
+    ...(!exactBrowserReplay && { browserReplayComparison: compareLevelOneTraces(deathAuthored.samples, deathBrowser.samples) }),
     comparison: compareLevelOneTraces(deathBrowser.samples, deathHeadless.samples), completion: deathReport }));
+  assert.ok(deathInputs.length > 0 && deathInputs.length <= DEATH_AUTHOR_CAP);
+  assertBrowserProjectileDeath(deathAuthored.samples, deathAuthored.defeats);
+  assert.equal(deathAuthored.stars, null);
+  assert.deepEqual(deathBrowser, deathAuthored, 'Frozen defeat inputs must reproduce the actual browser observation');
   assertBrowserProjectileDeath(deathBrowser.samples, deathBrowser.defeats);
   assert.equal(deathHeadless.outcome?.kind, 'death');
   assert.equal(deathBrowser.samples.at(-1)?.tick, deathHeadless.outcome.ticks, 'Both defeats must occur on the same tick');

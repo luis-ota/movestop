@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { EMPTY_FIRE_TRACE } from './support/level-one-completion';
-import { assertBrowserProjectileDeath, historicalNoFireInputs, levelOneDeathInputs } from './support/level-one-death';
+import { assertBrowserProjectileDeath, historicalFullStickInputs, historicalNoFireInputs } from './support/level-one-death';
 import { interleaveLevelOne, LEVEL_ONE_LOAD_LIMITS } from './support/level-one-load';
 import { capturePrototype } from './support/level-one-trace';
 
@@ -56,7 +56,7 @@ test('the frozen no-fire trace matches the recorded browser dead-zone checkpoint
 });
 
 test('the frozen full-stick candidate reproduces the browser friendly-fire checkpoint, not a clear or defeat', () => {
-  const inputs = levelOneDeathInputs();
+  const inputs = historicalFullStickInputs();
   expect(new Bun.CryptoHasher('sha256').update(JSON.stringify(inputs)).digest('hex'))
     .toBe('3214ff4ac1060c981f219755dd17d84be5502493ebd7e260b18b695234ccfccc');
   expect(inputs).toHaveLength(434);
@@ -69,6 +69,7 @@ test('the frozen full-stick candidate reproduces the browser friendly-fire check
   expect(hit.enemies).toHaveLength(1);
   expect(hit.enemies[0].x).toBeCloseTo(3.4314209087999568, 12);
   expect(hit.projectiles[0].x).toBeCloseTo(0.32108601974081247, 12);
-  expect(replay.samples.at(-1)).toMatchObject({ tick: 434, kills: 1, outcome: null, player: { hp: 1 } });
+  expect(replay.samples.at(-1)).toMatchObject({ tick: 434, kills: 1, enemyShots: 1, outcome: null, player: { hp: 1 } });
+  expect(replay.samples.at(-1)?.enemies).toHaveLength(1);
   expect(replay.outcome).toBeNull();
 });

@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { campaignStars } from '../src/game/campaign-rules';
 import { createLevelOneExperiment, LEVEL_ONE_EXPERIMENT, levelOneMoveIntent, type LevelOneIntent } from '../src/game/headless-level-one';
+import { DEATH_AUTHOR_CAP, deathApproachIntent } from './support/level-one-death';
 
 type Experiment = ReturnType<typeof createLevelOneExperiment>;
 type Snapshot = ReturnType<Experiment['snapshot']>;
@@ -64,14 +65,12 @@ test('movement and aimed shots clear the two real Level 1 waves in the experimen
 test('enemy projectiles can end the attempt without stars or a clear', () => {
   const game = createLevelOneExperiment();
   let result = null;
-  for (let i = 0; !result && i < 650; i++) {
+  for (let i = 0; !result && i < DEATH_AUTHOR_CAP; i++) {
     const { player, enemies } = game.snapshot();
-    const enemy = enemies.find(item => item.hp > 0)!;
-    let x = i < 95 ? 0 : enemy.x - player.x;
-    let z = i < 95 ? -1 : enemy.z - player.z;
-    if (i >= 95 && Math.hypot(x, z) < 1) [x, z] = [z, -x];
-    const length = Math.hypot(x, z) || 1;
-    result = game.tick({ ...idle, moveX: x / length, moveZ: z / length });
+    const input = deathApproachIntent(i, player, enemies.filter(item => item.hp > 0));
+    expect(input.fire).toBe(false);
+    expect(Math.hypot(input.moveX, input.moveZ)).toBeCloseTo(1, 12);
+    result = game.tick(input);
   }
   expect(result).toEqual({ kind: 'death', ticks: 390 });
   expect(game.snapshot().player.hp).toBe(0);

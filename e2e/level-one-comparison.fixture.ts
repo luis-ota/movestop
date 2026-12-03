@@ -6,7 +6,7 @@ import { campaignStars } from '../src/game/campaign-rules';
 import { LEVELS } from '../src/game/levels';
 import { NavGrid } from '../src/game/navigation';
 import { COMPLETION_TRACE_CAP, completionIntent } from '../tests/support/level-one-completion';
-import type { BrowserDefeatObservation } from '../tests/support/level-one-death';
+import { DEATH_AUTHOR_CAP, deathApproachIntent, type BrowserDefeatObservation } from '../tests/support/level-one-death';
 import { COMBAT_SEED, TRACE_CAP, TRACE_DT, TRACE_SPAWN_SEED, type TraceSample } from '../tests/support/level-one-trace';
 
 // TS-private Game members read through this adapter are fixture-only; no live
@@ -26,10 +26,10 @@ interface GameProbe {
 }
 
 export type BrowserTraceRequest = { kind: 'historical' | 'completion-replay'; inputs: readonly LevelOneIntent[] }
-  | { kind: 'completion-author' };
+  | { kind: 'completion-author' | 'death-author' };
 
 function runComparisonTrace(request: BrowserTraceRequest) {
-  const limit = request.kind === 'historical' ? TRACE_CAP : COMPLETION_TRACE_CAP;
+  const limit = request.kind === 'historical' ? TRACE_CAP : request.kind === 'death-author' ? DEATH_AUTHOR_CAP : COMPLETION_TRACE_CAP;
   if ('inputs' in request && request.inputs.length > limit) throw new Error('Trace exceeds fixture cap');
   const combat = createSpawnRandom(COMBAT_SEED);
   const canvas = document.createElement('canvas');
@@ -65,7 +65,9 @@ function runComparisonTrace(request: BrowserTraceRequest) {
     const captured: LevelOneIntent[] = [];
     const count = 'inputs' in request ? request.inputs.length : limit;
     for (let i = 0; i < count; i++) {
-      const input = 'inputs' in request ? request.inputs[i] : completionIntent(samples[i], probe.colliders, authorNav!);
+      const input = 'inputs' in request ? request.inputs[i] : request.kind === 'death-author'
+        ? deathApproachIntent(i, samples[i].player, samples[i].enemies)
+        : completionIntent(samples[i], probe.colliders, authorNav!);
       captured.push(input);
       tick = i + 1;
       game.setTouchMove(input.moveX, input.moveZ);
