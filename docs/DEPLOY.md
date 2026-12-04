@@ -49,9 +49,12 @@ uninterrupted games.
 ## CI/CD (instabox)
 
 - `.github/workflows/ci.yml` roda em PR/manual (ignorando docs): install, `bun test`, build do cliente, typecheck estrito do servidor e build da imagem Docker sem publicar.
-- `.github/workflows/deploy.yml` roda em push na `main` (ou manual na `main`): repete testes/build/typecheck, publica a imagem
+- `.github/workflows/deploy.yml` roda em push na `main` (ou manual na `main`): `bun test`, publica a imagem
   `linux/amd64` no GHCR, aponta a tag do SHA no Coolify, dispara o deploy e verifica
-  `https://movestop.wired.rs/healthz` + a home real.
+  `https://movestop.wired.rs/healthz` + a home real. O build do cliente, o typecheck e o bundle
+  do servidor acontecem dentro do `docker build` (o Dockerfile roda os três), por isso o job não
+  os repete: medido em um run verde, a duplicação custava ~18 s por deploy e a restauração do
+  cache do Bun ~15 s a mais do que o próprio `bun install`.
 - **Todos os jobs usam `runs-on: instabox-medium`.** Nada de `ubuntu-latest`.
 - **Não há `concurrency` do GitHub**: o runner `instabox-medium` é um slot compartilhado e já
   enfileira jobs de todos os projetos. Assim um run pendente não é cancelado por outro push/PR.
@@ -61,6 +64,10 @@ uninterrupted games.
   o campo `commit` igual ao SHA recém-publicado. A tag persistida no Coolify e a home também são
   conferidas. O status de deployment do Coolify é usado apenas para detectar falha explícita,
   porque ele pode continuar `in_progress` depois que o contêiner novo já assumiu o tráfego.
+- A espera do rollout tem orçamento de 12 min por tentativa (antes 20) e uma única nova tentativa
+  quando o Coolify falha ou quando o log do deployment mostra o timeout de SSH
+  (`exceeded the timeout of`). Antes, esse caso ficava `in_progress` e consumia ~15 min até
+  estourar o orçamento; agora a nova tentativa começa em segundos.
 - O `Dockerfile` recebe `GIT_COMMIT` como build-arg e o expõe em `/healthz` (`commit`). O CI
   constrói a imagem com o SHA do commit e valida o healthcheck real do contêiner antes de publicar.
 - A imagem de runtime instala `curl` porque o healthcheck gerenciado pelo Coolify depende dele;

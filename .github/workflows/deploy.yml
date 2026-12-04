@@ -26,7 +26,7 @@ jobs:
     if: github.ref == 'refs/heads/main'
     # Nunca ubuntu-latest: o CI/CD roda no instabox compartilhado.
     runs-on: instabox-medium
-    timeout-minutes: 65
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v7
         with:
@@ -38,41 +38,18 @@ jobs:
         with:
           bun-version: 1.4.4
 
-      - name: Restore Bun package cache
-        id: bun-cache
-        uses: actions/cache/restore@v6
-        with:
-          path: ~/.bun/install/cache
-          key: ${{ runner.os }}-${{ runner.arch }}-bun-${{ steps.setup-bun.outputs.bun-version }}-${{ hashFiles('bun.lock') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-bun-${{ steps.setup-bun.outputs.bun-version }}-
-
+      # The cache restore costs more than the install itself on the ephemeral
+      # runner (~15 s against ~2 s), so the deploy job installs directly.
       - name: Install dependencies
         timeout-minutes: 5
         run: bun install --frozen-lockfile
-
-      # Save immediately so a later test or deploy failure does not discard the package cache.
-      - name: Save Bun package cache
-        if: steps.bun-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
-        with:
-          path: ~/.bun/install/cache
-          key: ${{ steps.bun-cache.outputs.cache-primary-key }}
 
       - name: Testes antes de publicar
         timeout-minutes: 5
         run: bun test
 
-      - name: Typecheck + build do cliente
-        timeout-minutes: 5
-        run: bun run build
-
-      - name: Typecheck estrito do servidor
-        timeout-minutes: 5
-        run: bun run typecheck:server
-
-      - name: Validar imports/sintaxe do servidor
-        timeout-minutes: 5
-        run: bun build server/index.ts --target=bun --outdir=/tmp/movestop-server-check
+      # Client build, server typecheck and server bundle all run inside the
+      # Docker build below; repeating them here only added ~18 s per deploy.
 
       - name: Conferir secrets do Coolify
         env:
@@ -166,7 +143,7 @@ jobs:
           echo "deployment=$dep" >> "$GITHUB_OUTPUT"
 
       - name: Espera a imagem nova servir a URL
-        timeout-minutes: 45
+        timeout-minutes: 26
         env:
           COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
           COOLIFY_APP_UUID: ${{ secrets.COOLIFY_APP_UUID }}
@@ -184,14 +161,21 @@ jobs:
               "$COOLIFY_URL/api/v1/deployments/$dep" 2>/dev/null || true
             jq -r '.status // "?"' /tmp/dep.json 2>/dev/null || echo "?"
           }
-          logs() { jq -r '.logs // ""' /tmp/dep.json 2>/dev/null | tail -80; }
+          logs() { jq -r '.logs // [] | if type == "array" then (map(.output // "") | join("\n")) else tostring end' /tmp/dep.json 2>/dev/null | tail -80; }
+          # Coolify keeps the deployment "in_progress" while its SSH session to
+          # the host times out (300 s per docker call). Waiting the full budget
+          # burned ~15 min per failure, so the log is the signal to retry now.
+          travou() {
+            jq -r '.logs // [] | tostring' /tmp/dep.json 2>/dev/null \
+              | grep -qiE 'exceeded the timeout of|Failed to start container|no such host|Cannot connect to the Docker daemon'
+          }
 
           # Coolify on the shared Oracle host occasionally loses its SSH session
           # while starting the container (300 s timeout) and rolls the release
           # back. Retriggering the same image is safe, so allow one retry.
           for tentativa in 1 2; do
             echo "tentativa $tentativa/2: deployment=$dep"
-            for i in $(seq 1 240); do # 240 × 5 s = 20 min por tentativa
+            for i in $(seq 1 144); do # 144 × 5 s = 12 min por tentativa
               code=$(curl -sS --max-time 10 -o /tmp/health.json -w '%{http_code}' "$SITE_URL/healthz" 2>/dev/null || echo 000)
               ok=$(jq -r '.ok // false' /tmp/health.json 2>/dev/null || echo false)
               commit=$(jq -r '.commit // "unknown"' /tmp/health.json 2>/dev/null || echo unknown)
@@ -210,6 +194,14 @@ jobs:
                   logs
                   break;;
               esac
+              # Coolify can stay "in_progress" after its own SSH timeout; treat
+              # that as a failure so the retry starts now instead of in 12 min.
+              if [ "$st" != "finished" ] && travou; then
+                echo "Coolify não conseguiu iniciar o contêiner:"
+                logs
+                st=failed
+                break
+              fi
               # Older images have no commit marker; fall back to the status API.
               if [ "$code" = "200" ] && [ "$ok" = "true" ] && [ "$commit" = "unknown" ] && [ "$st" = "finished" ]; then
                 echo "deployment concluído (imagem sem marcador de commit)"
