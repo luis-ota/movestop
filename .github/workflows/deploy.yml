@@ -26,7 +26,7 @@ jobs:
     if: github.ref == 'refs/heads/main'
     # Nunca ubuntu-latest: o CI/CD roda no instabox compartilhado.
     runs-on: instabox-medium
-    timeout-minutes: 55
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@v7
         with:
@@ -166,7 +166,7 @@ jobs:
           echo "deployment=$dep" >> "$GITHUB_OUTPUT"
 
       - name: Espera a imagem nova servir a URL
-        timeout-minutes: 26
+        timeout-minutes: 45
         env:
           COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
           COOLIFY_APP_UUID: ${{ secrets.COOLIFY_APP_UUID }}
@@ -191,7 +191,7 @@ jobs:
           # back. Retriggering the same image is safe, so allow one retry.
           for tentativa in 1 2; do
             echo "tentativa $tentativa/2: deployment=$dep"
-            for i in $(seq 1 130); do # 130 × 5 s ≈ 11 min por tentativa
+            for i in $(seq 1 240); do # 240 × 5 s = 20 min por tentativa
               code=$(curl -sS --max-time 10 -o /tmp/health.json -w '%{http_code}' "$SITE_URL/healthz" 2>/dev/null || echo 000)
               ok=$(jq -r '.ok // false' /tmp/health.json 2>/dev/null || echo false)
               commit=$(jq -r '.commit // "unknown"' /tmp/health.json 2>/dev/null || echo unknown)
