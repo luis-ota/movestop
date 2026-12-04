@@ -375,7 +375,7 @@ async function bulletAtPlayer(page: Page, gap: number | 'late'): Promise<string>
     const p = g.player;
     const e = g.enemies.find((n: any) => n.alive && n.type === 'gunner');
     e.fireTimer = 99;
-    for (const b of g.bullets) if (b.alive) g.removeBullet(b);
+    for (const b of g.bullets) if (b.alive) (window as any).__MOVESTOP__.systems.removeBullet(g, b);
     // a fresh guard: earlier scenarios may have left it cooling down
     p.parryCd = 0;
     p.parryRecovery = 0;
@@ -400,7 +400,7 @@ async function deflectNeedsTiming(page: Page): Promise<void> {
   await page.waitForFunction(() => (window as any).__MOVESTOP__.game.timeScale === 0, null, { timeout: 3000 });
   const guardUp = await page.evaluate(() => {
     const g = (window as any).__MOVESTOP__.game;
-    g.tryParry();
+    (window as any).__MOVESTOP__.systems.tryParry(g);
     return g.player.parryTime > 0;
   });
   await page.waitForTimeout(700);
@@ -412,7 +412,7 @@ async function deflectNeedsTiming(page: Page): Promise<void> {
 
   // the real thing: guard up as the bullet arrives
   await bulletAtPlayer(page, 1.3);
-  await page.evaluate(() => (window as any).__MOVESTOP__.game.tryParry());
+  await page.evaluate(() => (window as any).__MOVESTOP__.systems.tryParry((window as any).__MOVESTOP__.game));
   await page
     .waitForFunction(() => (window as any).__MOVESTOP__.game.bullets.some((b: any) => b.alive && b.owner === 'parried'), null, { timeout: 3000 })
     .catch(() => {});
@@ -442,7 +442,7 @@ async function slashCutsBullets(page: Page): Promise<void> {
     const g = (window as any).__MOVESTOP__.game;
     g.player.slashCombo = 2; // the finisher used to send one back
     g.player.slashWindow = 0.5;
-    g.trySlash();
+    (window as any).__MOVESTOP__.systems.trySlash(g);
   });
   await page.waitForTimeout(200);
   const after = await page.evaluate(() => {
@@ -463,20 +463,14 @@ async function dodgesOn(page: Page, difficulty: 'hard' | 'impossible', range = 1
     m.applyLoadout();
     const g = m.game;
     g.__dodges = 0;
-    const original = Object.getPrototypeOf(g).updateDodge;
-    g.updateDodge = function (e: any, dt: number, threats: any) {
-      const before = e.dodgeTime > 0;
-      const r = original.call(this, e, dt, threats);
-      if (!before && e.dodgeTime > 0) g.__dodges++;
-      return r;
-    };
+    g.trace = (event: string) => { if (event.startsWith('dodge:')) g.__dodges++; };
   }, difficulty);
   await resetArena(page, true);
   await spawnNear(page, 'gunner', 0, -range);
   await shootAt(page, 'gunner', range < 5 ? 2 : 6);
   return page.evaluate(() => {
     const g = (window as any).__MOVESTOP__.game;
-    delete g.updateDodge; // back to the prototype method
+    g.trace = null;
     return g.__dodges;
   });
 }
@@ -538,7 +532,7 @@ async function roninParriesBullets(page: Page): Promise<void> {
     hpAntes: before?.hp,
     hpDepois: after?.hp,
   });
-  const bar = await page.evaluate(() => (window as any).__MOVESTOP__.game.bossBar());
+  const bar = await page.evaluate(() => (window as any).__MOVESTOP__.systems.bossBar((window as any).__MOVESTOP__.game));
   check('Ronin aparece na barra de chefe com 6 acertos', bar.max === 6 && bar.hp === 6, bar);
 }
 
@@ -590,8 +584,8 @@ async function roninShurikenFan(page: Page): Promise<void> {
     const e = g.enemies.find((n: any) => n.alive && n.type === 'ronin');
     const t = e.ronin.tuning;
     const before = new Set(g.bullets);
-    g.startRoninAttack(e, e.ronin, 'shuriken', Math.atan2(p.x - e.x, p.z - e.z));
-    g.releaseRoninAttack(e, e.ronin, Math.hypot(p.x - e.x, p.z - e.z));
+    (window as any).__MOVESTOP__.systems.startRoninAttack(g, e, e.ronin, 'shuriken', Math.atan2(p.x - e.x, p.z - e.z));
+    (window as any).__MOVESTOP__.systems.releaseRoninAttack(g, e, e.ronin, Math.hypot(p.x - e.x, p.z - e.z));
     const stars = g.bullets.filter((b: any) => !before.has(b));
     const angles = stars.map((b: any) => Math.atan2(b.vx, b.vz)).sort((a: number, b: number) => a - b);
     const gaps = angles.slice(1).map((a: number, i: number) => a - angles[i]);
@@ -645,21 +639,12 @@ async function roninAttackLog(page: Page, difficulty: 'hard' | 'impossible') {
     e.ronin.comboCd = 0;
     e.ronin.rushCd = 0;
     g.__log = [];
-    const proto = Object.getPrototypeOf(g);
-    g.startRoninAttack = function (en: any, r: any, attack: string, aim: number) {
-      g.__log.push(attack);
-      return proto.startRoninAttack.call(this, en, r, attack, aim);
-    };
-    g.fireRoninProjectile = function (en: any, kind: string, count?: number, spread?: number, speed?: number) {
-      if (count !== undefined) g.__log.push(`fan:${count}`);
-      return proto.fireRoninProjectile.call(this, en, kind, count, spread, speed);
-    };
+    g.trace = (event: string) => { if (!event.startsWith('dodge:')) g.__log.push(event); };
   });
   await pace(page, 3500);
   const log: string[] = await page.evaluate(() => {
     const g = (window as any).__MOVESTOP__.game;
-    delete g.startRoninAttack;
-    delete g.fireRoninProjectile;
+    g.trace = null;
     return g.__log;
   });
   await setDifficulty(page, 'hard');
@@ -676,7 +661,7 @@ async function roninDashIsARun(page: Page): Promise<void> {
     const p = g.player;
     const e = g.enemies.find((n: any) => n.alive && n.type === 'ronin');
     e.ronin.queue = [];
-    g.startRoninAttack(e, e.ronin, 'rush', Math.atan2(p.x - e.x, p.z - e.z));
+    (window as any).__MOVESTOP__.systems.startRoninAttack(g, e, e.ronin, 'rush', Math.atan2(p.x - e.x, p.z - e.z));
     return e.ronin.timer;
   });
   check('no Impossível o dash carrega 0,7 s antes de sair (antes ~0,29 s)', Math.abs(charge - 0.7) < 1e-6, { carga: charge });
@@ -711,7 +696,7 @@ async function roninDashIsARun(page: Page): Promise<void> {
     p.x = e.x + Math.sin(e.angle + Math.PI) * 6; // in front of him again
     p.z = e.z + Math.cos(e.angle + Math.PI) * 6;
     e.ronin.queue = [];
-    g.startRoninAttack(e, e.ronin, 'rush', Math.atan2(p.x - e.x, p.z - e.z));
+    (window as any).__MOVESTOP__.systems.startRoninAttack(g, e, e.ronin, 'rush', Math.atan2(p.x - e.x, p.z - e.z));
     e.ronin.timer = 0;
     p.actionPulse = 0;
     g.timeScale = 0.3;
@@ -743,7 +728,7 @@ async function roninDashCanBeSidestepped(page: Page): Promise<void> {
       p.invuln = 0;
       e.ronin.queue = [];
       e.ronin.meleeCd = 99; // only the dash counts here
-      g.startRoninAttack(e, e.ronin, 'rush', Math.atan2(p.x - e.x, p.z - e.z));
+      (window as any).__MOVESTOP__.systems.startRoninAttack(g, e, e.ronin, 'rush', Math.atan2(p.x - e.x, p.z - e.z));
       e.ronin.timer = 0.001;
       // keep the world running (the player "moves") until the run is over
       g.slowmo = 0;
@@ -796,7 +781,7 @@ async function barrelHurtsRonin(page: Page): Promise<void> {
     e.x = b.x + 1;
     e.z = b.z;
     const before = { hp: e.hp, phase: e.ronin.phase };
-    g.explodeBarrel(b);
+    (window as any).__MOVESTOP__.systems.explodeBarrel(g, b);
     return { barrel: true, alive: e.alive, before, after: { hp: e.hp, phase: e.ronin.phase, mode: e.ronin.mode } };
   });
   check(
@@ -821,7 +806,7 @@ async function iaiHurtsRonin(page: Page): Promise<void> {
       p.aimZ = e.z;
       p.specialCd = 0;
       g.focus = 100;
-      g.trySpecial();
+      (window as any).__MOVESTOP__.systems.trySpecial(g);
       return { alive: e.alive, hp: e.hp };
     }, mode);
   };
@@ -916,7 +901,7 @@ async function roninPhaseTwo(page: Page): Promise<void> {
   await slashRonin(page);
   const r = await ronin(page);
   check('o último acerto da fase 1 abre a fase 2 com 3 acertos', r?.phase === 2 && r?.hp === 3, r);
-  const bar = await page.evaluate(() => (window as any).__MOVESTOP__.game.bossBar());
+  const bar = await page.evaluate(() => (window as any).__MOVESTOP__.systems.bossBar((window as any).__MOVESTOP__.game));
   check('barra mostra a fase 2', bar.hp === 3 && bar.name.includes('II'), bar);
 }
 
@@ -976,7 +961,7 @@ async function finalBossInSandbox(page: Page): Promise<void> {
   await page.keyboard.press('KeyB');
   const spawned = await page.evaluate(() => {
     const g = (window as any).__MOVESTOP__.game;
-    return { alive: Boolean(g.boss?.alive), bar: g.bossBar() };
+    return { alive: Boolean(g.boss?.alive), bar: (window as any).__MOVESTOP__.systems.bossBar(g) };
   });
   check('B spawns Clockmaker', spawned.alive && spawned.bar.name === 'O Relojoeiro', spawned);
   const killed = await page.evaluate(() => {
@@ -985,7 +970,7 @@ async function finalBossInSandbox(page: Page): Promise<void> {
     g.boss.phase = 3;
     g.boss.hp = 1;
     g.boss.recovery = 1;
-    g.damageBoss();
+    (window as any).__MOVESTOP__.systems.damageBoss(g);
     return { state: g.state, bossAlive: g.boss.alive };
   });
   check('defeating Clockmaker does not end the sandbox', killed.state === 'playing' && !killed.bossAlive, killed);

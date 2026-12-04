@@ -128,7 +128,7 @@ async function bulletsShareMaterials({ page, check }: E2EContext): Promise<void>
     const mine = g.bullets.slice(-40);
     const coreMats = new Set(mine.map((b: any) => b.mesh.children[0].material));
     const geos = new Set(mine.map((b: any) => b.mesh.children[0].geometry));
-    g.reflectBullet(mine[0]);
+    (window as any).__MOVESTOP__.systems.reflectBullet(g, mine[0]);
     const parried = mine[0].mesh.children[0].material;
     const other = mine[1].mesh.children[0].material;
     return {

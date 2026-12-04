@@ -1,6 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import * as THREE from 'three';
 import { Game } from '../src/game/game';
+import { damageBoss, removeBoss, spawnBoss, updateBoss } from '../src/game/systems/clockmaker-boss';
+import { disposeLevel } from '../src/game/systems/arena';
+import { updateHazards } from '../src/game/systems/hazards';
 import { BossAvatar } from '../src/game/voxel';
 import { CLOCKMAKER, clockmakerAttack, clockmakerTempo, clockmakerWindup } from '../src/game/clockmaker';
 import { DIFFICULTY_ORDER, bossHpFor } from '../src/game/difficulty';
@@ -57,13 +60,13 @@ describe('Clockmaker production integration', () => {
   test('real boss update blocks freeze behind walls and consumes a facing parry only on a hit', () => {
     const blocked = encounter();
     blocked.game.colliders.push({ active: true, kind: 'wall', minX: -1, maxX: 1, minZ: 2, maxZ: 3 });
-    blocked.game.updateBoss(0, 0.02);
+    updateBoss(blocked.game, 0, 0.02);
     expect(blocked.boss.freeze).toBe(0);
     expect(blocked.player.parryTime).toBe(0.2);
 
     const facing = encounter();
     facing.game.focus = 20;
-    facing.game.updateBoss(0, 0.02);
+    updateBoss(facing.game, 0, 0.02);
     expect(facing.boss.freeze).toBe(0);
     expect(facing.player.parryTime).toBe(0);
     expect(facing.player.parryRecovery).toBe(0.1);
@@ -71,13 +74,13 @@ describe('Clockmaker production integration', () => {
 
     const backwards = encounter();
     backwards.player.angle = Math.PI;
-    backwards.game.updateBoss(0, 0.02);
+    updateBoss(backwards.game, 0, 0.02);
     expect(backwards.boss.freeze).toBe(0.65);
     expect(backwards.player.parryTime).toBe(0.2);
 
     const missed = encounter();
     missed.boss.attackMark.position.x = 4;
-    missed.game.updateBoss(0, 0.02);
+    updateBoss(missed.game, 0, 0.02);
     expect(missed.boss.freeze).toBe(0);
     expect(missed.player.parryTime).toBe(0.2);
   });
@@ -89,7 +92,7 @@ describe('Clockmaker production integration', () => {
     const before = { x: player.x, z: player.z, dashCd: player.dashCd, slashCd: player.slashCd, specialCd: player.specialCd, invuln: player.invuln, focus: game.focus };
     game[action]();
     expect({ x: player.x, z: player.z, dashCd: player.dashCd, slashCd: player.slashCd, specialCd: player.specialCd, invuln: player.invuln, focus: game.focus }).toEqual(before);
-    game.updateBoss(0, 0.65);
+    updateBoss(game, 0, 0.65);
     expect(boss.freeze).toBe(0);
     game[action]();
     if (action === 'inputDash') expect(player.dashCd).toBeGreaterThan(0);
@@ -117,21 +120,21 @@ describe('Clockmaker production integration', () => {
     avatar.eyeMat = eyeMat;
     avatar.setVulnerable = BossAvatar.prototype.setVulnerable;
     boss.recovery = 2;
-    game.updateBoss(0, 0.1);
+    updateBoss(game, 0, 0.1);
     expect(aura.visible).toBe(true);
     const animated = (aura.material as THREE.MeshBasicMaterial).opacity;
     game.realTime = 2;
-    game.updateBoss(0, 0.1);
+    updateBoss(game, 0, 0.1);
     expect((aura.material as THREE.MeshBasicMaterial).opacity).not.toBe(animated);
     Object.defineProperty(game, 'reduceMotion', { value: true, configurable: true });
-    game.updateBoss(0, 0.1);
+    updateBoss(game, 0, 0.1);
     expect((aura.material as THREE.MeshBasicMaterial).opacity).toBe(0.8);
     game.realTime = 3;
-    game.updateBoss(0, 0.1);
+    updateBoss(game, 0, 0.1);
     expect((aura.material as THREE.MeshBasicMaterial).opacity).toBe(0.8);
     expect(boss.opening.material.opacity).toBe(0.8);
     boss.recovery = 0.05;
-    game.updateBoss(0, 0.1);
+    updateBoss(game, 0, 0.1);
     expect(aura.visible).toBe(false);
     expect(boss.opening.visible).toBe(false);
   });
@@ -146,9 +149,9 @@ describe('Clockmaker production integration', () => {
       const opacity: number[] = [];
       boss.avatar.setVulnerable = (_visible: boolean, value: number) => opacity.push(value);
       boss.recovery = 2;
-      game.updateBoss(0, 0.1);
+      updateBoss(game, 0, 0.1);
       game.realTime = 3;
-      game.updateBoss(0, 0.1);
+      updateBoss(game, 0, 0.1);
       expect(opacity).toEqual([0.8, 0.8]);
       expect(boss.opening.material.opacity).toBe(0.8);
     } finally {
@@ -162,7 +165,7 @@ describe('Clockmaker production integration', () => {
     boss.phase = 1;
     boss.hp = 11;
     boss.recovery = 2;
-    game.damageBoss();
+    damageBoss(game);
     expect(boss.phase).toBe(2);
     expect(boss.recovery).toBe(0);
     const owned = { alive: true, bossOwner: boss, mesh: new THREE.Group() };
@@ -175,7 +178,7 @@ describe('Clockmaker production integration', () => {
     game.hazards = [mine, unrelated];
     boss.hp = 1;
     boss.recovery = 1;
-    game.damageBoss();
+    damageBoss(game);
     expect(boss.alive).toBe(false);
     expect(owned.alive).toBe(false);
     expect(other.alive).toBe(true);
@@ -191,10 +194,8 @@ describe('Clockmaker production integration', () => {
     game.sandbox = {};
     game.level = {};
     game.halfW = game.halfH = 20;
-    let spawned = false;
-    game.spawnBoss = () => { spawned = true; };
-    game.sandboxSpawnBoss();
-    expect(spawned).toBe(true);
+    withCanvasStub(() => game.sandboxSpawnBoss());
+    expect(game.boss).not.toBe(boss);
     expect(owned.alive).toBe(false);
     expect(unrelated.alive).toBe(true);
   });
@@ -214,15 +215,15 @@ describe('Clockmaker sandbox encounter', () => {
     const dt = 1 / 120;
     const tick = (world: number) => {
       game.realTime += dt;
-      game.updateHazards(dt, dt * world);
-      game.updateBoss(dt * world, dt);
+      updateHazards(game, dt, dt * world);
+      updateBoss(game, dt * world, dt);
     };
     const until = (world: number, condition: () => boolean) => {
       for (let i = 0; i < 1200 && !condition(); i++) tick(world);
       expect(condition()).toBe(true);
     };
     const advance = (phase: number) => {
-      for (let i = 0; i < boss.maxHp && boss.phase < phase; i++) game.damageBoss();
+      for (let i = 0; i < boss.maxHp && boss.phase < phase; i++) damageBoss(game);
       expect(boss.phase).toBe(phase);
       expect(boss.opening.visible).toBe(false);
     };
@@ -244,7 +245,7 @@ describe('Clockmaker sandbox encounter', () => {
         expect(boss.destination.visible).toBe(true);
         expect(boss.opening.visible).toBe(false);
         const guardedHp = boss.hp;
-        game.damageBoss();
+        damageBoss(game);
         expect(boss.hp).toBe(guardedHp);
         const lasers = boss.attack === 'beam' || boss.attack === 'hours';
         expect(boss.attackMark.visible).toBe(boss.attack === 'freeze');
@@ -286,7 +287,7 @@ describe('Clockmaker sandbox encounter', () => {
       if (phase < 3) advance(phase + 1);
     }
     const openHp = boss.hp;
-    for (let i = 0; i < openHp; i++) game.damageBoss();
+    for (let i = 0; i < openHp; i++) damageBoss(game);
     expect(boss.alive).toBe(false);
     expect(game.state).toBe('playing');
     game.sandboxClear();
@@ -447,7 +448,7 @@ describe('Clockmaker GPU resource lifecycle', () => {
       game.halfW = game.halfH = 20;
       game.duelBullets = new Map();
       game.releaseInputs = () => {};
-      game.spawnBoss({ boss: { at: [0, 0], hp: 15 } }, 0, 5);
+      spawnBoss(game, { boss: { at: [0, 0], hp: 15 } }, 0, 5);
       const boss = game.boss;
       const peer = new BossAvatar(0xff0000);
       const peerGeometry = new Set<THREE.BufferGeometry>();
@@ -486,18 +487,18 @@ describe('Clockmaker GPU resource lifecycle', () => {
       else if (path === 'death') {
         boss.hp = 1;
         boss.recovery = 1;
-        game.damageBoss();
-      } else game.disposeLevel();
+        damageBoss(game);
+      } else disposeLevel(game);
       expect(boss.avatar.group.parent).toBeNull();
       expect(boss.marks.parent).toBeNull();
       for (const resource of owned) expect(counts.get(resource)).toBe(1);
       for (const resource of shared) expect(counts.get(resource)).toBe(0);
       // Repeated cleanup, including a later reset after death, must not redispose resources.
-      if (path === 'death') game.removeBoss();
+      if (path === 'death') removeBoss(game);
       boss.avatar.dispose();
       for (const resource of owned) expect(counts.get(resource)).toBe(1);
       for (const resource of shared) expect(counts.get(resource)).toBe(0);
-      if (path === 'replacement') game.removeBoss();
+      if (path === 'replacement') removeBoss(game);
       peer.dispose();
       for (const resource of shared) expect(counts.get(resource)).toBe(0);
     } finally {

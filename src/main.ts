@@ -1,6 +1,7 @@
 import './style.css';
 import './ui/first-play-tutorial.css';
 import { Game, type GameResult, type Loadout } from './game/game';
+import * as systems from './game/systems';
 import { UI, placeCrosshair, type DeathView, type UIActions, type WinView } from './ui/ui';
 import { loadSave, persist } from './game/save';
 import { DEFAULT_SKIN, DEFAULT_THEME, DEFAULT_TRAIL, findItem, findPack, findSkin, findTheme, findTrail, REVIVE_COST, REVIVE_COST_STEP } from './game/catalog';
@@ -937,6 +938,7 @@ if (import.meta.env.DEV && new URLSearchParams(window.location.search).has('sand
 if (import.meta.env.DEV) {
   (window as unknown as Record<string, unknown>).__MOVESTOP__ = {
     game,
+    systems,
     ui,
     save,
     startLevel,

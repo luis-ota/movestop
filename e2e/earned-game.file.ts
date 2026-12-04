@@ -140,11 +140,11 @@ try {
       for (const enemy of game.enemies) enemy.alive = false;
     }
     const before = m.save.coins;
-    game.checkWaveProgress(0);
+    (window as any).__MOVESTOP__.systems.checkWaveProgress(game, 0);
     if (game.getState() !== 'won') throw new Error('Game did not complete the level');
-    game.emitWin();
+    (window as any).__MOVESTOP__.systems.emitWin(game);
     const after = m.save.coins;
-    game.emitWin();
+    (window as any).__MOVESTOP__.systems.emitWin(game);
     if (m.save.coins !== after) throw new Error('Duplicate completion paid twice');
     return { before, after, reward: m.LEVELS[index].reward };
   }, { index, boss });
