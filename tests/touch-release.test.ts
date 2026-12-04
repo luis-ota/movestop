@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { UI } from '../src/ui/ui';
+import { bindTouch } from '../src/ui/touch-hud';
 import { TouchFireSources } from '../src/ui/mobile-controls';
 
 test('actual touch pad release, cancel and UI reset explicitly release aim', () => {
@@ -27,7 +28,7 @@ test('actual touch pad release, cancel and UI reset explicitly release aim', () 
   const previous = globalThis.window;
   Object.assign(globalThis, { window: { innerWidth: 1000, innerHeight: 500 } });
   try {
-    ui.bindTouch();
+    bindTouch(ui);
     const event = { pointerId: 7, clientX: 700, clientY: 250, preventDefault: () => {}, stopPropagation: () => {} };
     for (const end of ['pointerup', 'pointercancel', 'lostpointercapture']) {
       handlers.get('pointerdown')!(event);
