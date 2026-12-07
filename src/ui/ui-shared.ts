@@ -101,6 +101,11 @@ export function upgradeIcon(name: string): string {
 
 export const skinThumbCache = new Map<string, string>();
 let thumbRenderer: THREE.WebGLRenderer | null = null;
+let thumbScene: THREE.Scene | null = null;
+let thumbCamera: THREE.PerspectiveCamera | null = null;
+let thumbWarmLight: THREE.PointLight | null = null;
+let thumbRing: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial> | null = null;
+let thumbAvatar: PlayerAvatar | null = null;
 
 /**
  * The roster used to show a tiny CSS mosaic. Render the actual voxel ronin
@@ -119,52 +124,59 @@ export function skinThumb(skin: SkinDef): string {
       thumbRenderer.toneMapping = THREE.NeutralToneMapping;
       thumbRenderer.toneMappingExposure = 1.16;
     }
-    const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 24);
-    camera.position.set(2.8, 1.68, 4.9);
-    camera.lookAt(0, 0.86, 0);
+    if (!thumbScene || !thumbCamera || !thumbWarmLight || !thumbRing || !thumbAvatar) {
+      thumbScene = new THREE.Scene();
+      thumbCamera = new THREE.PerspectiveCamera(34, 1, 0.1, 24);
+      thumbCamera.position.set(2.9, 1.82, 5.55);
+      thumbCamera.lookAt(0, 1.04, 0);
 
-    scene.add(new THREE.HemisphereLight(0xfff7ea, 0x423a32, 1.3));
-    scene.add(new THREE.AmbientLight(0xfff2de, 0.18));
-    const key = new THREE.DirectionalLight(0xfff1d4, 3.2);
-    key.position.set(-3.2, 5.2, 4.0);
-    scene.add(key);
-    const fill = new THREE.DirectionalLight(0xfff6e8, 1.45);
-    fill.position.set(3.6, 2.4, 5.6);
-    scene.add(fill);
-    const rim = new THREE.DirectionalLight(0x9cc3d6, 1.7);
-    rim.position.set(-4.2, 3.2, -4.4);
-    scene.add(rim);
-    const warm = new THREE.PointLight(skin.accent, 3.0, 8, 2);
-    warm.position.set(1.8, 1.2, 2.4);
-    scene.add(warm);
+      thumbScene.add(new THREE.HemisphereLight(0xfff7ea, 0x423a32, 1.3));
+      thumbScene.add(new THREE.AmbientLight(0xfff2de, 0.18));
+      const key = new THREE.DirectionalLight(0xfff1d4, 3.2);
+      key.position.set(-3.2, 5.2, 4.0);
+      thumbScene.add(key);
+      const fill = new THREE.DirectionalLight(0xfff6e8, 1.45);
+      fill.position.set(3.6, 2.4, 5.6);
+      thumbScene.add(fill);
+      const rim = new THREE.DirectionalLight(0x9cc3d6, 1.7);
+      rim.position.set(-4.2, 3.2, -4.4);
+      thumbScene.add(rim);
+      thumbWarmLight = new THREE.PointLight(skin.accent, 3.0, 8, 2);
+      thumbWarmLight.position.set(1.8, 1.2, 2.4);
+      thumbScene.add(thumbWarmLight);
 
-    const ring = new THREE.Mesh(
-      new THREE.RingGeometry(0.58, 0.64, 56),
-      new THREE.MeshBasicMaterial({
-        color: skin.accent,
-        transparent: true,
-        opacity: 0.9,
-        side: THREE.DoubleSide,
-        forceSinglePass: true, // flat ring: one pass draws both faces
-        toneMapped: false,
-      }),
-    );
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.y = 0.012;
-    scene.add(ring);
+      thumbRing = new THREE.Mesh(
+        new THREE.RingGeometry(0.58, 0.64, 56),
+        new THREE.MeshBasicMaterial({
+          color: skin.accent,
+          transparent: true,
+          opacity: 0.9,
+          side: THREE.DoubleSide,
+          forceSinglePass: true, // flat ring: one pass draws both faces
+          toneMapped: false,
+        }),
+      );
+      thumbRing.rotation.x = -Math.PI / 2;
+      thumbRing.position.y = 0.012;
+      thumbScene.add(thumbRing);
 
-    const avatar = new PlayerAvatar(skin);
-    avatar.group.scale.setScalar(1.98);
-    avatar.group.rotation.y = 0.42;
-    avatar.group.position.y = 0.0;
-    avatar.animate(0.016, false, 0.2);
-    scene.add(avatar.group);
+      thumbAvatar = new PlayerAvatar(skin);
+      thumbAvatar.group.scale.setScalar(1.78);
+      thumbAvatar.group.rotation.y = 0.42;
+      thumbAvatar.group.position.y = 0.0;
+      thumbScene.add(thumbAvatar.group);
+    } else {
+      thumbWarmLight.color.set(skin.accent);
+      thumbRing.material.color.set(skin.accent);
+      thumbAvatar.setSkin(skin);
+    }
 
-    thumbRenderer.render(scene, camera);
+    thumbAvatar.animate(0.016, false, 0.2);
+    thumbAvatar.stance();
+
+    thumbRenderer.render(thumbScene, thumbCamera);
     const url = thumbRenderer.domElement.toDataURL('image/png');
     skinThumbCache.set(skin.id, url);
-    scene.remove(avatar.group, ring);
     return url;
   } catch {
     return '';
