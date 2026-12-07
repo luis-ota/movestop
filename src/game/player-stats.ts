@@ -1,5 +1,6 @@
 import type { SkinDef } from './catalog';
 import { getDifficulty, playerMaxHpFor, startingAmmoFor, type Difficulty } from './difficulty';
+import type { Game } from './game';
 
 export const BASE_PLAYER_STATS = {
   maxHp: 1,
@@ -109,4 +110,35 @@ export function computePlayerStats(input: PlayerStatsInput): PlayerStats {
     parryRadius,
     specialReach,
   };
+}
+
+const DEFAULT_SKIN: PlayerStatsInput['skin'] = {
+  id: 'skin-ronin',
+  extraHp: 0,
+  parryMult: 1,
+  dashMult: 1,
+};
+
+/**
+ * Returns the active cached `PlayerStats` on `g`, or derives a complete `PlayerStats`
+ * from `g.loadout`, `g.difficulty`, and `g.level` for minimal test doubles.
+ */
+export function resolvePlayerStats(g: Game): PlayerStats {
+  if (g.playerStats) return g.playerStats;
+  const stats = computePlayerStats({
+    skin: g.loadout?.skin ?? DEFAULT_SKIN,
+    upgrades: g.loadout?.upgrades ?? [],
+    difficulty: g.loadout?.difficulty ?? g.difficulty?.id ?? 'normal',
+    levelAmmo: g.level?.ammo ?? 0,
+  });
+  if (g.difficulty && !g.loadout?.difficulty) {
+    return {
+      ...stats,
+      parryWindow: g.difficulty.parryWindow ?? stats.parryWindow,
+      bulletParryWindow: g.difficulty.bulletParryWindow ?? stats.bulletParryWindow,
+      parryRecovery: g.difficulty.parryRecovery ?? stats.parryRecovery,
+      hitInvuln: g.difficulty.invulnTime ?? stats.hitInvuln,
+    };
+  }
+  return stats;
 }

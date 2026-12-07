@@ -3,7 +3,7 @@ import { LevelDef } from '../levels';
 import { arenaCollider, omitArenaCover } from '../arena-colliders';
 import { NavGrid } from '../navigation';
 import type { ThemeDef } from '../catalog';
-import { PlayerAvatar, makeCoinMesh } from '../voxel';
+import { PlayerAvatar, makeCoinMesh, isSharedGeometry } from '../voxel';
 import { audio } from '../audio';
 import { buildLandscape } from '../landscape';
 import { getBiome, type BiomeId } from '../biomes';
@@ -275,6 +275,7 @@ export function disposeLevel(g: Game): void {
   g.nav = null;
   g.boss = null;
   g.player = null;
+  g.playerStats = null;
   g.level = null;
   g.fx.clear();
   g.landscape?.dispose();
@@ -290,7 +291,9 @@ export function disposeGroup(g: Game, group: THREE.Group): void {
   group.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (mesh.isMesh) {
-      mesh.geometry?.dispose();
+      if (mesh.geometry && !isSharedGeometry(mesh.geometry)) {
+        mesh.geometry.dispose();
+      }
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       for (const m of mats) {
         if (!m) continue;

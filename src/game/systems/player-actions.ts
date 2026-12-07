@@ -3,7 +3,7 @@ import { recolorBulletMesh } from '../voxel';
 import { audio } from '../audio';
 import { BULLET_PARRY_HALF_ARC, BULLET_PARRY_REACH, canParryBullet, inCone, moveCircle, nextCombo, resolveCircle } from '../movement';
 import { clamp, PLAYER_RADIUS, type PlayerState, type Bullet } from '../game-types';
-import { BASE_PLAYER_STATS } from '../player-stats';
+import { resolvePlayerStats } from '../player-stats';
 import { damageRock } from './arena';
 import { damageEnemy, hasLOS, killEnemy } from './enemies';
 import { hitRonin } from './ronin-boss';
@@ -26,15 +26,14 @@ export function tryDash(g: Game): void {
     dx = Math.sin(a);
     dz = Math.cos(a);
   }
-  const stats = g.playerStats;
-  const dashDuration = stats?.dashDuration ?? BASE_PLAYER_STATS.dashDuration;
-  p.dashTime = dashDuration;
+  const stats = resolvePlayerStats(g);
+  p.dashTime = stats.dashDuration;
   p.dashX = dx;
   p.dashZ = dz;
-  p.dashCd = stats?.dashCooldown ?? p.dashMax;
+  p.dashCd = stats.dashCooldown;
   p.parryRecovery = 0;
   g.dashGhostTimer = 0;
-  p.invuln = Math.max(p.invuln, stats?.dashInvuln ?? BASE_PLAYER_STATS.dashInvuln);
+  p.invuln = Math.max(p.invuln, stats.dashInvuln);
   for (let i = 0; i < 3; i++) {
     g.fx.afterimage(p.x - dx * i * 0.22, p.z - dz * i * 0.22, p.angle, g.loadout.skin.accent);
   }
@@ -58,15 +57,15 @@ export function tryShoot(g: Game): void {
   if (g.mode === 'duel') return;
   const p = g.player;
   if (!p || g.state !== 'playing' || p.fireCd > 0) return;
-  const stats = g.playerStats;
+  const stats = resolvePlayerStats(g);
   if (p.ammo <= 0) {
     audio.empty();
-    p.fireCd = stats?.emptyFireCooldown ?? BASE_PLAYER_STATS.emptyFireCooldown;
+    p.fireCd = stats.emptyFireCooldown;
     g.emitHud();
     return;
   }
   if (!g.sandbox?.infiniteAmmo) p.ammo -= 1;
-  p.fireCd = stats?.fireCooldown ?? BASE_PLAYER_STATS.fireCooldown;
+  p.fireCd = stats.fireCooldown;
   pulseTime(g, p, p.fireCd);
   g.faceAim(p);
   const dx = Math.sin(p.angle);
@@ -94,14 +93,12 @@ export function trySlash(g: Game): void {
   const radius = dashing ? 3.1 : finisher ? 2.75 : 1.95;
   // half-angle of the swing: 1.35rad each side = 155 degrees in front
   const halfArc = finisher ? Math.PI : 1.35;
-  const stats = g.playerStats;
-  p.slashCd = dashing
-    ? (stats?.dashSlashCooldown ?? BASE_PLAYER_STATS.dashSlashCooldown)
-    : (stats?.slashCooldown ?? BASE_PLAYER_STATS.slashCooldown);
-  p.slashTime = stats?.slashDuration ?? BASE_PLAYER_STATS.slashDuration;
+  const stats = resolvePlayerStats(g);
+  p.slashCd = dashing ? stats.dashSlashCooldown : stats.slashCooldown;
+  p.slashTime = stats.slashDuration;
   pulseTime(g, p, p.slashCd);
   p.slashCombo = finisher ? 0 : combo + 1;
-  p.slashWindow = stats?.slashComboWindow ?? BASE_PLAYER_STATS.slashComboWindow;
+  p.slashWindow = stats.slashComboWindow;
   p.avatar.slash(combo, dashing);
   const lunge = dashing ? 0.7 : 0.32;
   g.movePlayer(p, Math.sin(p.angle) * lunge, Math.cos(p.angle) * lunge);
@@ -176,20 +173,16 @@ export function trySpecial(g: Game): void {
     audio.empty();
     return;
   }
-  const stats = g.playerStats;
+  const stats = resolvePlayerStats(g);
   g.focus = 0;
-  p.specialCd = stats?.specialCooldown ?? BASE_PLAYER_STATS.specialCooldown;
-  p.invuln = Math.max(p.invuln, stats?.specialInvuln ?? BASE_PLAYER_STATS.specialInvuln);
-  pulseTime(g, p, stats?.specialPulse ?? BASE_PLAYER_STATS.specialPulse);
+  p.specialCd = stats.specialCooldown;
+  p.invuln = Math.max(p.invuln, stats.specialInvuln);
+  pulseTime(g, p, stats.specialPulse);
   g.faceAim(p);
   const angle = p.angle;
   const fromX = p.x;
   const fromZ = p.z;
-  const reach =
-    stats?.specialReach ??
-    (g.loadout.skin.id === 'skin-kitsune'
-      ? BASE_PLAYER_STATS.kitsuneSpecialReach
-      : BASE_PLAYER_STATS.specialReach);
+  const reach = stats.specialReach;
   // swept, so the Iai stops at the first wall instead of teleporting past it
   g.movePlayer(p, Math.sin(angle) * reach, Math.cos(angle) * reach);
   const toX = p.x;
@@ -249,12 +242,12 @@ export function tryParry(g: Game): void {
   if (g.mode === 'duel') return;
   const p = g.player;
   if (!p || g.state !== 'playing' || p.parryCd > 0 || p.parryRecovery > 0) return;
-  const stats = g.playerStats;
+  const stats = resolvePlayerStats(g);
   g.faceAim(p);
-  p.parryTime = stats?.parryWindow ?? g.difficulty.parryWindow;
+  p.parryTime = stats.parryWindow;
   p.parryAge = 0;
-  p.parryCd = stats?.parryCooldown ?? p.parryMax;
-  p.parryRecovery = stats?.parryRecovery ?? g.difficulty.parryRecovery;
+  p.parryCd = stats.parryCooldown;
+  p.parryRecovery = stats.parryRecovery;
   pulseTime(g, p, p.parryRecovery);
   p.avatar.pulseParry();
   g.fx.ring(p.x, p.z, 0x2ee6d0, p.parryRadius * 0.55, 0.22);
@@ -274,7 +267,7 @@ export function parryNearby(g: Game): void {
 }
 
 export function canDeflect(g: Game, p: PlayerState, b: Bullet, bx: number, bz: number): boolean {
-  const bulletParryWindow = g.playerStats?.bulletParryWindow ?? g.difficulty.bulletParryWindow;
+  const bulletParryWindow = resolvePlayerStats(g).bulletParryWindow;
   if (p.parryAge > bulletParryWindow) return false;
   const reach = p.parryRadius * BULLET_PARRY_REACH;
   if (!canParryBullet(p.x, p.z, p.angle, b.x, b.z, b.vx, b.vz, reach, bx, bz, BULLET_PARRY_HALF_ARC)) return false;
@@ -360,7 +353,7 @@ export function hitPlayer(g: Game): void {
   }
   if (p.hp > 1) {
     p.hp -= 1;
-    p.invuln = g.playerStats?.hitInvuln ?? g.difficulty.invulnTime;
+    p.invuln = resolvePlayerStats(g).hitInvuln;
     g.shake = Math.max(g.shake, 0.42);
     g.fx.shock(p.x, p.z, 0xff3b2e, 1.8);
     audio.hit();

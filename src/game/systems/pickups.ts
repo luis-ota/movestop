@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { makeAmmoMesh } from '../voxel';
+import { makeAmmoMesh, isSharedGeometry } from '../voxel';
 import { audio } from '../audio';
 import { liveCount } from '../movement';
-import { BASE_PLAYER_STATS } from '../player-stats';
+import { resolvePlayerStats } from '../player-stats';
 import type { Barrel } from '../game-types';
 import { hitPlayer } from './player-actions';
 import { hasLOS, killEnemy } from './enemies';
@@ -100,9 +100,9 @@ export function updateAmmoPickups(g: Game, dt: number): void {
       a.taken = true;
       a.mesh.visible = false;
       g.gameGroup.remove(a.mesh);
-      a.mesh.geometry.dispose();
+      if (!isSharedGeometry(a.mesh.geometry)) a.mesh.geometry.dispose();
       (a.mesh.material as THREE.Material).dispose();
-      p.ammo = Math.min(g.playerStats?.maxAmmo ?? BASE_PLAYER_STATS.maxAmmo, p.ammo + 1);
+      p.ammo = Math.min(resolvePlayerStats(g).maxAmmo, p.ammo + 1);
       g.fx.sparks(a.x, 0.5, a.z, 0xf2b51c, 5, 3);
       audio.coin();
       g.emitHud();
