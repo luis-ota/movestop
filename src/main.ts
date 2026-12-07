@@ -49,6 +49,7 @@ let lastDeath: DeathView | null = null;
 let lastWin: WinView | null = null;
 let onlineUI: OnlineUI | null = null;
 let onlineUIPromise: Promise<OnlineUI> | null = null;
+let onlineOpenGen = 0;
 let duelClient: DuelClient | null = null;
 let duelInput: DuelInput | null = null;
 let duelActive = false;
@@ -345,6 +346,9 @@ async function ensureOnlineUI(): Promise<OnlineUI> {
       instance.hide();
       onlineUI = instance;
       return instance;
+    }).catch((err) => {
+      onlineUIPromise = null;
+      throw err;
     });
   }
   return onlineUIPromise;
@@ -536,6 +540,7 @@ function cancelQueue(): void {
 
 function startDuelMatch(side: 0 | 1): void {
   if (duelActive || !duelClient) return;
+  onlineOpenGen += 1;
   ui.resetTouch();
   ui.clearTouchHud();
   releaseKeyboard();
@@ -586,6 +591,7 @@ function endDuelMatch(info: DuelEndInfo): void {
 }
 
 function closeOnline(): void {
+  onlineOpenGen += 1;
   ui.resetTouch();
   ui.clearTouchHud();
   releaseKeyboard();
@@ -607,6 +613,7 @@ function closeOnline(): void {
 
 async function openOnline(): Promise<void> {
   if (duelActive) return;
+  const gen = ++onlineOpenGen;
   lastRoomCode = null;
   lastDuelScore = [0, 0];
   duelGeneration += 1;
@@ -616,8 +623,13 @@ async function openOnline(): Promise<void> {
   ui.hideScreens();
   document.body.classList.remove('playing', 'duel');
   game.showMenu();
-  const activeOnlineUI = await ensureOnlineUI();
-  activeOnlineUI.showLobby('idle', 'Escolha uma partida rápida ou entre com um código. A conexão começa ao entrar.');
+  try {
+    const activeOnlineUI = await ensureOnlineUI();
+    if (gen !== onlineOpenGen) return;
+    activeOnlineUI.showLobby('idle', 'Escolha uma partida rápida ou entre com um código. A conexão começa ao entrar.');
+  } catch {
+    if (gen === onlineOpenGen) ui.showMenu();
+  }
 }
 
 function applyLoadout(): void {
@@ -625,6 +637,7 @@ function applyLoadout(): void {
 }
 
 function startLevel(index: number): void {
+  onlineOpenGen += 1;
   releaseKeyboard();
   const level = LEVELS[index];
   if (!level) return;
@@ -656,14 +669,14 @@ async function beginCampaignPlay(): Promise<void> {
     return;
   }
   tutorialLoading = true;
-  releaseKeyboard();
-  mouseInput.release();
-  suspendController();
-  ui.hideScreens();
-  game.pause();
   try {
     const { mountFirstPlayTutorial } = await import('./ui/first-play-tutorial');
-    if (duelActive || firstPlayTutorial) return;
+    if (firstPlayTutorial || duelActive || game.getState() !== 'briefing') return;
+    releaseKeyboard();
+    mouseInput.release();
+    suspendController();
+    ui.hideScreens();
+    game.pause();
     firstPlayTutorial = mountFirstPlayTutorial({
       getBindings: tutorialBindings,
       getReducedMotion: () => reducedMotionEnabled(save.accessibility.reducedMotion, window.matchMedia('(prefers-reduced-motion: reduce)').matches),
@@ -683,6 +696,11 @@ async function beginCampaignPlay(): Promise<void> {
         if (!persisted) ui.toast('Tutorial finished for this session. Browser storage is unavailable; it may return after reload.');
       },
     });
+  } catch {
+    if (!duelActive && game.getState() === 'briefing') {
+      game.beginPlay();
+      ui.showHUD();
+    }
   } finally {
     tutorialLoading = false;
   }

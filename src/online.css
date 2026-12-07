@@ -1819,18 +1819,6 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .online-root *,
-  .online-root *::before,
-  .online-root *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
-  }
-}
-
-
 /* Online duel forfeit & HUD overrides (moved from style.css for lazy-loading) */
 
 /* leave / forfeit button inside the online HUD (two-step, no native dialog) */
@@ -1891,3 +1879,14 @@
   box-shadow: 0 0 0 2px #172320, 0 0 0 6px #172320;
 }
 .online-hud .online-forfeit { min-height: 44px; min-width: 44px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .online-root *,
+  .online-root *::before,
+  .online-root *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
