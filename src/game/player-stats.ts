@@ -128,10 +128,10 @@ export function resolvePlayerStats(g: Game): PlayerStats {
   const stats = computePlayerStats({
     skin: g.loadout?.skin ?? DEFAULT_SKIN,
     upgrades: g.loadout?.upgrades ?? [],
-    difficulty: g.loadout?.difficulty ?? g.difficulty?.id ?? 'normal',
+    difficulty: g.difficulty?.id ?? g.loadout?.difficulty ?? 'normal',
     levelAmmo: g.level?.ammo ?? 0,
   });
-  if (g.difficulty && !g.loadout?.difficulty) {
+  if (g.difficulty) {
     return {
       ...stats,
       parryWindow: g.difficulty.parryWindow ?? stats.parryWindow,
