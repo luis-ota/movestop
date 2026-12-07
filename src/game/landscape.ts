@@ -2,9 +2,40 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { BiomeDef } from './biomes';
 import type { ThemeDef } from './catalog';
-import { getTextures } from './textures';
+import { getMaterialTextures, getTextures } from './textures';
 import { airFor } from './atmosphere';
 import { buildBackdrop } from './backdrop';
+
+function buildStoneLantern(stoneMat: THREE.Material, glowMat: THREE.Material): THREE.Group {
+  const lantern = new THREE.Group();
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.3, 0.16, 6), stoneMat);
+  base.position.y = 0.08;
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.105, 0.56, 8), stoneMat);
+  stem.position.y = 0.44;
+  const platform = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.16, 0.1, 6), stoneMat);
+  platform.position.y = 0.74;
+  const lightBox = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.28, 6), glowMat);
+  lightBox.position.y = 0.92;
+  const cap = new THREE.Mesh(new THREE.ConeGeometry(0.36, 0.2, 6), stoneMat);
+  cap.position.y = 1.15;
+  const finial = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), stoneMat);
+  finial.position.y = 1.28;
+  lantern.add(base, stem, platform, lightBox, cap, finial);
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+    const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.28, 0.035), stoneMat);
+    mullion.position.set(Math.cos(a) * 0.17, 0.92, Math.sin(a) * 0.17);
+    lantern.add(mullion);
+  }
+  lantern.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (m.isMesh && m !== lightBox) {
+      m.castShadow = true;
+      m.receiveShadow = true;
+    }
+  });
+  return lantern;
+}
 
 interface Inst {
   x: number;
@@ -547,6 +578,7 @@ export function buildLandscape(opts: LandscapeOptions): Landscape {
   const cols = grid[0].length;
   const rows = grid.length;
   const tex = getTextures(theme);
+  const matTex = getMaterialTextures();
 
   const trunk: Inst[] = [];
   const canopy: Inst[] = [];
@@ -1117,11 +1149,18 @@ export function buildLandscape(opts: LandscapeOptions): Landscape {
       }
     }
 
-    // bridge, with stone footings and a pair of lanterns
+    // bridge, with stone footings, giboshi post caps, and sculpted lanterns
     const bridge = new THREE.Group();
-    const woodMat = new THREE.MeshStandardMaterial({ color: 0x5e4638, roughness: 0.9 });
-    const plankMat = new THREE.MeshStandardMaterial({ color: 0x725746, roughness: 0.94 });
-    const stoneMat = new THREE.MeshStandardMaterial({ color: biome.ground.stone, roughness: 0.96 });
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x5e4638, map: tex.wood, roughness: 0.88 });
+    const plankMat = new THREE.MeshStandardMaterial({ color: 0x725746, map: tex.wood, roughness: 0.92 });
+    const stoneMat = new THREE.MeshStandardMaterial({
+      color: biome.ground.stone,
+      map: matTex?.stone ?? null,
+      bumpMap: matTex?.stoneBump ?? null,
+      bumpScale: 0.025,
+      roughness: 0.94,
+    });
+    const brassMat = new THREE.MeshStandardMaterial({ color: 0xc9a227, roughness: 0.35, metalness: 0.78 });
     const deck = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.18, 5.8), woodMat);
     deck.position.y = 0.22;
     for (let i = 0; i < 11; i++) {
@@ -1130,15 +1169,19 @@ export function buildLandscape(opts: LandscapeOptions): Landscape {
       bridge.add(plank);
     }
     for (const side of [-1, 1]) {
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.09, 5.8), woodMat);
+      const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 5.8, 8), woodMat);
+      rail.rotation.x = Math.PI / 2;
       rail.position.set(side * 1.62, 1.06, 0);
       const rail2 = rail.clone();
       rail2.position.y = 0.7;
       bridge.add(rail, rail2);
       for (let i = 0; i < 4; i++) {
-        const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.18, 0.12), woodMat);
-        post.position.set(side * 1.62, 0.59, -2.6 + i * 1.73);
-        bridge.add(post);
+        const pz = -2.6 + i * 1.73;
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.068, 1.2, 8), woodMat);
+        post.position.set(side * 1.62, 0.6, pz);
+        const cap = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 6), brassMat);
+        cap.position.set(side * 1.62, 1.24, pz);
+        bridge.add(post, cap);
       }
     }
     for (const side of [-1, 1]) {
@@ -1157,23 +1200,18 @@ export function buildLandscape(opts: LandscapeOptions): Landscape {
     });
     group.add(bridge);
 
-    // small stone lanterns at the bridge approach
+    // sculpted stone lanterns at the bridge approach
+    const bridgeGlow = new THREE.MeshStandardMaterial({
+      color: 0xffd28a,
+      emissive: 0xffa536,
+      emissiveIntensity: 1.05,
+      roughness: 0.35,
+    });
     for (const side of [-1, 1]) {
-      const lx = side * 2.9;
-      const lz = riverCenter(0) + 3.4;
-      const base = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.18, 0.5), stoneMat);
-      base.position.set(lx, 0.09, lz);
-      const stem = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.5, 0.18), stoneMat);
-      stem.position.set(lx, 0.43, lz);
-      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.14, 0.56), stoneMat);
-      cap.position.set(lx, 0.9, lz);
-      const glow = new THREE.Mesh(
-        new THREE.BoxGeometry(0.3, 0.24, 0.3),
-        new THREE.MeshStandardMaterial({ color: 0xffc06a, emissive: 0xffa536, emissiveIntensity: 0.8, roughness: 0.4 }),
-      );
-      glow.position.set(lx, 0.71, lz);
-      group.add(base, stem, cap, glow);
-      base.castShadow = stem.castShadow = cap.castShadow = true;
+      const lantern = buildStoneLantern(stoneMat, bridgeGlow);
+      lantern.position.set(side * 2.9, 0, riverCenter(0) + 3.4);
+      lantern.scale.setScalar(0.88);
+      group.add(lantern);
     }
   }
 
@@ -1235,32 +1273,49 @@ export function buildLandscape(opts: LandscapeOptions): Landscape {
     }
 
     const pagoda = new THREE.Group();
-    const pWood = new THREE.MeshStandardMaterial({ color: 0x594134, roughness: 0.9 });
-    const pRoof = new THREE.MeshStandardMaterial({ color: biome.id === 'snow' ? 0x434d50 : 0x39322f, roughness: 0.86 });
-    const base = new THREE.Mesh(new THREE.BoxGeometry(4.6, 1.1, 4.6), pWood);
-    base.position.y = 0.55;
+    const pWood = new THREE.MeshStandardMaterial({ color: 0x594134, map: tex.wood, roughness: 0.88 });
+    const pRoof = new THREE.MeshStandardMaterial({
+      color: biome.id === 'snow' ? 0x434d50 : 0x39322f,
+      map: tex.roof,
+      roughness: 0.82,
+    });
+    const pStone = new THREE.MeshStandardMaterial({
+      color: biome.ground.stone,
+      map: matTex?.stone ?? null,
+      roughness: 0.95,
+    });
+    const base = new THREE.Mesh(new THREE.BoxGeometry(4.6, 1.0, 4.6), pStone);
+    base.position.y = 0.5;
     pagoda.add(base);
     for (let i = 0; i < 5; i++) {
-      const size = 4.2 - i * 0.64;
-      const body = new THREE.Mesh(new THREE.BoxGeometry(size * 0.58, 1.05, size * 0.58), pWood);
+      const size = 4.3 - i * 0.64;
+      const body = new THREE.Mesh(new THREE.BoxGeometry(size * 0.56, 1.05, size * 0.56), pWood);
       body.position.y = 1.35 + i * 1.15;
-      const roof = new THREE.Mesh(new THREE.BoxGeometry(size, 0.18, size), pRoof);
-      roof.position.y = 1.9 + i * 1.15;
-      pagoda.add(body, roof);
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(size * 0.72, 0.52, 4), pRoof);
+      roof.position.y = 2.02 + i * 1.15;
+      roof.rotation.y = Math.PI / 4;
+      const eave = new THREE.Mesh(new THREE.BoxGeometry(size * 0.94, 0.09, size * 0.94), pRoof);
+      eave.position.y = 1.8 + i * 1.15;
+      pagoda.add(body, roof, eave);
     }
-    const spire = new THREE.Mesh(
-      new THREE.BoxGeometry(0.11, 1.35, 0.11),
-      new THREE.MeshStandardMaterial({ color: 0xa98337, roughness: 0.4, metalness: 0.5 }),
-    );
+    const spireMat = new THREE.MeshStandardMaterial({ color: 0xc9a227, roughness: 0.34, metalness: 0.78 });
+    const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.08, 1.45, 8), spireMat);
     spire.position.y = 7.45;
     pagoda.add(spire);
+    for (let r = 0; r < 4; r++) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.14 - r * 0.02, 0.02, 6, 12), spireMat);
+      ring.rotation.x = Math.PI / 2;
+      ring.position.y = 7.05 + r * 0.22;
+      pagoda.add(ring);
+    }
     pagoda.position.set(hillX, hillTop + 0.48, hillZ);
     pagoda.scale.setScalar(menu ? 0.66 : 0.8);
     // lit windows and a warm lamp at the foot of the pagoda
-    const windowMat = new THREE.MeshStandardMaterial({ color: 0xffcf8a, emissive: 0xff9a3c, emissiveIntensity: 1.1, roughness: 0.5 });
+    const windowMat = new THREE.MeshStandardMaterial({ color: 0xffcf8a, emissive: 0xff9a3c, emissiveIntensity: 1.15, roughness: 0.45 });
     for (let i = 0; i < 4; i++) {
-      const w = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.32, 0.04), windowMat);
-      w.position.set(0, 1.5 + i * 1.15, 2.35 - i * 0.02);
+      const size = 4.3 - i * 0.64;
+      const w = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.36, 0.05), windowMat);
+      w.position.set(0, 1.38 + i * 1.15, size * 0.285);
       pagoda.add(w);
     }
     pagoda.traverse((o) => {
@@ -1277,22 +1332,24 @@ export function buildLandscape(opts: LandscapeOptions): Landscape {
     lights.push(templeLight);
 
     // Terrace lanterns and a few pines framing the hill
+    const terraceStone = new THREE.MeshStandardMaterial({
+      color: biome.ground.stone,
+      map: matTex?.stone ?? null,
+      bumpMap: matTex?.stoneBump ?? null,
+      bumpScale: 0.02,
+      roughness: 0.94,
+    });
+    const terraceGlow = new THREE.MeshStandardMaterial({
+      color: 0xffd28a,
+      emissive: 0xffa536,
+      emissiveIntensity: 1.0,
+      roughness: 0.38,
+    });
     for (const side of [-1, 1]) {
-      const lx = hillX + side * 4.5;
-      const lz = hillZ + 1.9;
-      const stone = new THREE.MeshStandardMaterial({ color: biome.ground.stone, roughness: 0.95 });
-      const base = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.16, 0.42), stone);
-      base.position.set(lx, hillTop + 0.53, lz);
-      const stem = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.44, 0.16), stone);
-      stem.position.set(lx, hillTop + 0.82, lz);
-      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.12, 0.48), stone);
-      cap.position.set(lx, hillTop + 1.2, lz);
-      const glow = new THREE.Mesh(
-        new THREE.BoxGeometry(0.26, 0.22, 0.26),
-        new THREE.MeshStandardMaterial({ color: 0xffc06a, emissive: 0xffa536, emissiveIntensity: 0.8, roughness: 0.4 }),
-      );
-      glow.position.set(lx, hillTop + 1.03, lz);
-      group.add(base, stem, cap, glow);
+      const lantern = buildStoneLantern(terraceStone, terraceGlow);
+      lantern.position.set(hillX + side * 4.5, hillTop + 0.42, hillZ + 1.9);
+      lantern.scale.setScalar(0.82);
+      group.add(lantern);
     }
     for (let i = 0; i < 3; i++) {
       const a = -0.8 + i * 0.8;
@@ -1412,6 +1469,7 @@ export function buildLandscape(opts: LandscapeOptions): Landscape {
 
   // ---------------- instanced fills ----------------
   const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+  const trunkGeo = new THREE.CylinderGeometry(0.42, 0.56, 1, 8);
   const rockGeo = new THREE.DodecahedronGeometry(0.7, 0);
   const trunkMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0 });
   const canopyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0 });
@@ -1446,7 +1504,7 @@ export function buildLandscape(opts: LandscapeOptions): Landscape {
   fallenGeo.rotateX(-Math.PI / 2);
   const fallenMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, side: THREE.DoubleSide });
 
-  const trunkMesh = buildInstanced(trunk, boxGeo, trunkMat, true, true);
+  const trunkMesh = buildInstanced(trunk, trunkGeo, trunkMat, true, true);
   if (trunkMesh) group.add(trunkMesh);
   const canopyMesh = buildInstanced(canopy, boxGeo, canopyMat, true, true);
   if (canopyMesh) group.add(canopyMesh);
@@ -1465,21 +1523,42 @@ export function buildLandscape(opts: LandscapeOptions): Landscape {
 
   // ---------------- torii ----------------
   if (biome.torii) {
-    const red = new THREE.MeshStandardMaterial({ color: biome.id === 'clock' ? 0x7c2a2a : 0xb03b2a, roughness: 0.75 });
-    const dark = new THREE.MeshStandardMaterial({ color: 0x28211d, roughness: 0.85 });
+    const red = new THREE.MeshStandardMaterial({
+      color: biome.id === 'clock' ? 0x7c2a2a : 0xb03b2a,
+      map: matTex?.lacquer ?? null,
+      bumpMap: matTex?.lacquerBump ?? null,
+      bumpScale: 0.015,
+      roughness: 0.58,
+    });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x28211d, roughness: 0.82 });
+    const toriiStone = new THREE.MeshStandardMaterial({ color: biome.ground.stone, map: matTex?.stone ?? null, roughness: 0.95 });
     const torii = new THREE.Group();
-    const pillarGeo = new THREE.BoxGeometry(0.22, 2.9, 0.22);
-    const p1 = new THREE.Mesh(pillarGeo, red);
-    p1.position.set(-1.6, 1.45, 0);
-    const p2 = p1.clone();
-    p2.position.x = 1.6;
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.26, 0.32), red);
-    beam.position.y = 2.72;
-    const cap = new THREE.Mesh(new THREE.BoxGeometry(4.9, 0.16, 0.42), dark);
+    const pillarGeo = new THREE.CylinderGeometry(0.11, 0.145, 2.95, 10);
+    const baseGeo = new THREE.CylinderGeometry(0.18, 0.22, 0.24, 8);
+    for (const side of [-1, 1]) {
+      const p = new THREE.Mesh(pillarGeo, red);
+      p.position.set(side * 1.6, 1.48, 0);
+      p.rotation.z = side * 0.025;
+      const b = new THREE.Mesh(baseGeo, toriiStone);
+      b.position.set(side * 1.62, 0.12, 0);
+      torii.add(p, b);
+    }
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(4.3, 0.24, 0.3), red);
+    beam.position.y = 2.74;
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(4.7, 0.14, 0.38), dark);
     cap.position.y = 2.92;
-    const beam2 = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.18, 0.24), red);
-    beam2.position.y = 2.18;
-    torii.add(p1, p2, beam, cap, beam2);
+    for (const side of [-1, 1]) {
+      const tip = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.16, 0.38), dark);
+      tip.position.set(side * 2.52, 2.98, 0);
+      tip.rotation.z = side * 0.18;
+      torii.add(tip);
+    }
+    const beam2 = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 3.6, 8), red);
+    beam2.rotation.z = Math.PI / 2;
+    beam2.position.y = 2.2;
+    const plaque = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.48, 0.12), dark);
+    plaque.position.set(0, 2.48, 0.04);
+    torii.add(beam, cap, beam2, plaque);
     torii.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (mesh.isMesh) {
@@ -1512,35 +1591,26 @@ export function buildLandscape(opts: LandscapeOptions): Landscape {
 
   // ---------------- stone lanterns + lights ----------------
   if (biome.lanterns) {
-    const stone = new THREE.MeshStandardMaterial({ color: biome.ground.stone, roughness: 0.95 });
+    const stone = new THREE.MeshStandardMaterial({
+      color: biome.ground.stone,
+      map: matTex?.stone ?? null,
+      bumpMap: matTex?.stoneBump ?? null,
+      bumpScale: 0.025,
+      roughness: 0.94,
+    });
     const glow = new THREE.MeshStandardMaterial({
-      color: 0xffc06a,
+      color: 0xffd28a,
       emissive: 0xffa536,
-      emissiveIntensity: 0.85,
-      roughness: 0.4,
+      emissiveIntensity: 1.05,
+      roughness: 0.36,
     });
     const positions: [number, number][] = menu ? [[-3.2, -2.4], [0.75, -4.3]] : [
       [-halfW + 1.0, -halfH + 1.0],
       [halfW - 1.0, halfH - 1.0],
     ];
     for (const [x, z] of positions) {
-      const lantern = new THREE.Group();
-      const base = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.16, 0.46), stone);
-      base.position.y = 0.08;
-      const stem = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.55, 0.17), stone);
-      stem.position.y = 0.42;
-      const lightBox = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.32, 0.36), glow);
-      lightBox.position.y = 0.86;
-      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.12, 0.52), stone);
-      cap.position.y = 1.08;
-      const tip = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.12), stone);
-      tip.position.y = 1.18;
-      lantern.add(base, stem, lightBox, cap, tip);
+      const lantern = buildStoneLantern(stone, glow);
       lantern.position.set(x, 0, z);
-      lantern.traverse((o) => {
-        const m = o as THREE.Mesh;
-        if (m.isMesh) m.castShadow = true;
-      });
       group.add(lantern);
       const light = new THREE.PointLight(0xffb15e, biome.id === 'snow' ? 7 : 5, 6.5, 2);
       light.position.set(x, 1.1, z);
@@ -1551,20 +1621,34 @@ export function buildLandscape(opts: LandscapeOptions): Landscape {
 
   // ---------------- shrine dressing / houses ----------------
   if (biome.id === 'siege' || biome.id === 'sakura' || biome.id === 'rain') {
-    const wallMat = new THREE.MeshStandardMaterial({ color: 0xd8cfbd, roughness: 0.95 });
-    const roofMat = new THREE.MeshStandardMaterial({ color: biome.id === 'rain' ? 0x354044 : 0x3c3028, roughness: 0.85 });
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0xd8cfbd, map: tex.wall, roughness: 0.92 });
+    const roofMat = new THREE.MeshStandardMaterial({
+      color: biome.id === 'rain' ? 0x354044 : 0x3c3028,
+      map: tex.roof,
+      roughness: 0.82,
+    });
+    const shojiMat = new THREE.MeshStandardMaterial({
+      color: 0xffd292,
+      emissive: 0xff9f45,
+      emissiveIntensity: 0.75,
+      roughness: 0.5,
+    });
     for (const side of [-1, 1]) {
       const house = new THREE.Group();
       const body = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.5, 2.2), wallMat);
       body.position.y = 0.75;
-      const roof = new THREE.Mesh(new THREE.BoxGeometry(3.7, 0.22, 2.7), roofMat);
-      roof.position.y = 1.6;
-      const roof2 = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.18, 2.4), roofMat);
-      roof2.position.y = 1.8;
-      const door = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.0, 0.05), roofMat);
-      door.position.set(0, 0.55, 1.13);
-      house.add(body, roof, roof2, door);
-      const foundation = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.25, 2.6), new THREE.MeshStandardMaterial({ color: biome.ground.stone, roughness: 0.95 }));
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(2.55, 0.95, 4), roofMat);
+      roof.position.y = 1.98;
+      roof.rotation.y = Math.PI / 4;
+      const eave = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.14, 2.8), roofMat);
+      eave.position.y = 1.52;
+      const door = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.0, 0.06), shojiMat);
+      door.position.set(0, 0.55, 1.12);
+      house.add(body, roof, eave, door);
+      const foundation = new THREE.Mesh(
+        new THREE.BoxGeometry(3.6, 0.25, 2.6),
+        new THREE.MeshStandardMaterial({ color: biome.ground.stone, map: matTex?.stone ?? null, roughness: 0.95 }),
+      );
       foundation.position.set(side * (halfW + 5.2), 0.12, -halfH - 2.1);
       group.add(foundation);
       house.position.set(side * (halfW + 5.2), 0.22, -halfH - 2.1);

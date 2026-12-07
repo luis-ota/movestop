@@ -39,7 +39,7 @@ export function buildRidges(biome: BiomeId, theme: string, halfH: number, seed: 
       for (const peak of peaks) {
         ridge += peak.height * Math.exp(-Math.pow((u - peak.at) * peak.width, 2));
       }
-      const texture = 0.008 * Math.sin(u * 43 + phase) + 0.005 * Math.sin(u * 79 + phase * 2);
+      const texture = 0.011 * Math.abs(Math.sin(u * 29 + phase)) + 0.008 * Math.sin(u * 43 + phase) + 0.005 * Math.sin(u * 79 + phase * 2);
       return height * Math.min(0.96, shoulder + ridge + texture);
     };
     const positions: number[] = [];
@@ -85,6 +85,9 @@ export function buildRidges(biome: BiomeId, theme: string, halfH: number, seed: 
           color.copy(rock).offsetHSL(layer * 0.008, -0.02 + layer * 0.004, shade + layer * 0.018);
         }
         color.lerp(snow, Math.min(0.94, frost));
+        if (!isGround && alt > 0.9) {
+          color.offsetHSL(0, 0, 0.03);
+        }
         const atmosphere = haze + (1 - alt) * 0.025;
         color.lerp(horizon, Math.min(0.2, atmosphere));
         for (const tri of [

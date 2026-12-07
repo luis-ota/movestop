@@ -89,6 +89,7 @@ export class FX {
   private slashTex: THREE.CanvasTexture | null = null;
   private ringTex: THREE.CanvasTexture | null = null;
   private geo = new THREE.BoxGeometry(1, 1, 1);
+  private shardGeo = new THREE.OctahedronGeometry(0.65, 0);
   private ringGeo = new THREE.RingGeometry(0.82, 1, 40);
   private planeGeo = new THREE.PlaneGeometry(1, 1);
   private ringMats = new MaterialPool(
@@ -133,7 +134,7 @@ export class FX {
   debris(x: number, y: number, z: number, color: number, count: number, power = 3.4, size = 0.11): void {
     for (let i = 0; i < count; i++) {
       if (this.particles.length >= MAX_PARTICLES) break;
-      const mesh = new THREE.Mesh(this.geo, this.mat(color));
+      const mesh = new THREE.Mesh(this.shardGeo, this.mat(color));
       const s = size * (0.55 + this.rnd() * 0.9);
       const scale = new THREE.Vector3(s, s, s);
       mesh.scale.copy(scale);
@@ -162,7 +163,7 @@ export class FX {
   sparks(x: number, y: number, z: number, color: number, count = 5, power = 5): void {
     for (let i = 0; i < count; i++) {
       if (this.particles.length >= MAX_PARTICLES) break;
-      const mesh = new THREE.Mesh(this.geo, this.mat(color));
+      const mesh = new THREE.Mesh(this.shardGeo, this.mat(color));
       const s = 0.035 + this.rnd() * 0.045;
       mesh.scale.setScalar(s);
       mesh.position.set(x, y, z);
@@ -212,20 +213,25 @@ export class FX {
     ctx.translate(128, 128);
     ctx.lineCap = 'round';
     const drawArc = (start: number, end: number) => {
-      ctx.strokeStyle = 'rgba(255,255,255,0.22)';
-      ctx.lineWidth = 30;
+      ctx.strokeStyle = 'rgba(255,255,255,0.24)';
+      ctx.lineWidth = 32;
       ctx.beginPath();
       ctx.arc(0, 0, 78, start, end);
       ctx.stroke();
-      ctx.strokeStyle = 'rgba(255,255,255,0.92)';
-      ctx.lineWidth = 11;
+      ctx.strokeStyle = 'rgba(255,255,255,0.96)';
+      ctx.lineWidth = 10;
       ctx.beginPath();
-      ctx.arc(0, 0, 78, start, end);
+      ctx.arc(0, 0, 80, start, end);
       ctx.stroke();
-      ctx.strokeStyle = 'rgba(255,255,255,0.65)';
-      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+      ctx.lineWidth = 2.5;
       ctx.beginPath();
-      ctx.arc(0, 0, 91, start + 0.04, end - 0.04);
+      ctx.arc(0, 0, 93, start + 0.06, end - 0.06);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, 64, start + 0.14, end - 0.14);
       ctx.stroke();
     };
     if (ring) {
@@ -364,7 +370,7 @@ export class FX {
   dust(x: number, z: number, color: number, count = 3): void {
     for (let i = 0; i < count; i++) {
       if (this.particles.length >= MAX_PARTICLES) break;
-      const mesh = new THREE.Mesh(this.geo, this.mat(color));
+      const mesh = new THREE.Mesh(this.shardGeo, this.mat(color));
       const s = 0.035 + this.rnd() * 0.05;
       mesh.scale.setScalar(s);
       mesh.position.set(x + (this.rnd() - 0.5) * 0.5, 0.07, z + (this.rnd() - 0.5) * 0.5);
@@ -392,7 +398,7 @@ export class FX {
     for (let i = 0; i < 34; i++) {
       if (this.particles.length >= MAX_PARTICLES) break;
       const color = colors[i % colors.length];
-      const mesh = new THREE.Mesh(this.geo, this.mat(color));
+      const mesh = new THREE.Mesh(this.shardGeo, this.mat(color));
       const s = 0.07 + this.rnd() * 0.08;
       mesh.scale.setScalar(s);
       mesh.position.set(x + (this.rnd() - 0.5) * 3, 1.2 + this.rnd() * 1.5, z + (this.rnd() - 0.5) * 3);
