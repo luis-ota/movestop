@@ -17,15 +17,28 @@ function makeCtx(size: number): CanvasRenderingContext2D {
   return c.getContext('2d')!;
 }
 
-function toTexture(canvas: HTMLCanvasElement, repeatX = 1, repeatY = 1): THREE.CanvasTexture {
+function toTexture(canvas: HTMLCanvasElement, repeatX = 1, repeatY = 1, srgb = true): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeatX, repeatY);
   tex.anisotropy = 4;
   tex.needsUpdate = true;
   return tex;
+}
+
+function tryMakeCtx(size: number): CanvasRenderingContext2D | null {
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  if (!c || typeof c.getContext !== 'function') return null;
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  if (!ctx || typeof ctx.createLinearGradient !== 'function' || typeof ctx.arc !== 'function') {
+    return null;
+  }
+  return ctx;
 }
 
 function rng(seed: number): () => number {
@@ -292,6 +305,223 @@ function bannerTexture(theme: ThemeDef, variant: number): THREE.CanvasTexture {
   return tex;
 }
 
+function lacquerTextures(): { map: THREE.CanvasTexture; bump: THREE.CanvasTexture } | null {
+  const size = 256;
+  const ctx = tryMakeCtx(size);
+  const bumpCtx = tryMakeCtx(size);
+  if (!ctx || !bumpCtx) return null;
+  const random = rng(401);
+
+  // Neutral bright base so material.color tints cleanly with rich lacquer depth
+  const grad = ctx.createLinearGradient(0, 0, size, size);
+  grad.addColorStop(0, '#f4f0ec');
+  grad.addColorStop(0.5, '#e6e0da');
+  grad.addColorStop(1, '#f0ebe6');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+
+  bumpCtx.fillStyle = '#808080';
+  bumpCtx.fillRect(0, 0, size, size);
+
+  // Fine horizontal urushi brush strokes & subtle lamellar plate seams
+  for (let y = 0; y < size; y += 2) {
+    const alpha = 0.015 + random() * 0.035;
+    ctx.fillStyle = random() > 0.5 ? `rgba(255,255,255,${alpha})` : `rgba(28,20,16,${alpha})`;
+    ctx.fillRect(0, y, size, 1);
+    const bVal = 124 + Math.floor((random() - 0.5) * 18);
+    bumpCtx.fillStyle = `rgb(${bVal},${bVal},${bVal})`;
+    bumpCtx.fillRect(0, y, size, 1);
+  }
+  for (let y = 32; y < size; y += 64) {
+    ctx.fillStyle = 'rgba(24,18,14,0.18)';
+    ctx.fillRect(0, y, size, 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.22)';
+    ctx.fillRect(0, y + 2, size, 1);
+    bumpCtx.fillStyle = '#484848';
+    bumpCtx.fillRect(0, y, size, 2);
+  }
+  return {
+    map: toTexture(ctx.canvas, 1, 1, true),
+    bump: toTexture(bumpCtx.canvas, 1, 1, false),
+  };
+}
+
+function damascusTextures(): { map: THREE.CanvasTexture; roughness: THREE.CanvasTexture } | null {
+  const size = 256;
+  const ctx = tryMakeCtx(size);
+  const roughCtx = tryMakeCtx(size);
+  if (!ctx || !roughCtx) return null;
+  const random = rng(719);
+
+  ctx.fillStyle = '#d4d9df';
+  ctx.fillRect(0, 0, size, size);
+  roughCtx.fillStyle = '#707070';
+  roughCtx.fillRect(0, 0, size, size);
+
+  // Folded Damascus waves + brushed steel grain
+  for (let band = 0; band < 28; band++) {
+    const baseY = (band / 28) * size;
+    const amp = 6 + random() * 8;
+    const freq = 0.035 + random() * 0.025;
+    const phase = random() * Math.PI * 2;
+
+    ctx.strokeStyle = band % 2 === 0 ? 'rgba(255,255,255,0.22)' : 'rgba(55,64,74,0.2)';
+    ctx.lineWidth = 2 + random() * 2;
+    ctx.beginPath();
+    roughCtx.strokeStyle = band % 2 === 0 ? '#4e4e4e' : '#8a8a8a';
+    roughCtx.lineWidth = ctx.lineWidth;
+    roughCtx.beginPath();
+
+    for (let x = 0; x <= size; x += 4) {
+      const y = baseY + Math.sin(x * freq + phase) * amp + Math.cos(x * freq * 2.1) * 2.5;
+      if (x === 0) {
+        ctx.moveTo(x, y);
+        roughCtx.moveTo(x, y);
+      } else {
+        ctx.lineTo(x, y);
+        roughCtx.lineTo(x, y);
+      }
+    }
+    ctx.stroke();
+    roughCtx.stroke();
+  }
+
+  // Fine directional polish scratches
+  for (let i = 0; i < 180; i++) {
+    const y = random() * size;
+    ctx.strokeStyle = `rgba(255,255,255,${0.04 + random() * 0.08})`;
+    ctx.lineWidth = 0.7;
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(size, y + (random() - 0.5) * 4);
+    ctx.stroke();
+  }
+
+  return {
+    map: toTexture(ctx.canvas, 1, 1, true),
+    roughness: toTexture(roughCtx.canvas, 1, 1, false),
+  };
+}
+
+function kimonoTextures(): { map: THREE.CanvasTexture; bump: THREE.CanvasTexture } | null {
+  const size = 256;
+  const ctx = tryMakeCtx(size);
+  const bumpCtx = tryMakeCtx(size);
+  if (!ctx || !bumpCtx) return null;
+  const random = rng(883);
+
+  ctx.fillStyle = '#ece9e2';
+  ctx.fillRect(0, 0, size, size);
+  bumpCtx.fillStyle = '#7c7c7c';
+  bumpCtx.fillRect(0, 0, size, size);
+
+  // Subtle twill weave threads
+  for (let y = 0; y < size; y += 3) {
+    for (let x = 0; x < size; x += 3) {
+      const diag = ((x + y) / 3) % 4 === 0;
+      const shade = diag ? 0.08 : 0.025;
+      ctx.fillStyle = `rgba(32,28,26,${shade + random() * 0.02})`;
+      ctx.fillRect(x, y, 2, 2);
+      bumpCtx.fillStyle = diag ? '#a6a6a6' : '#6e6e6e';
+      bumpCtx.fillRect(x, y, 2, 2);
+    }
+  }
+
+  // Traditional seigaiha / diamond geometric motif faintly woven into the silk
+  ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+  ctx.lineWidth = 1.2;
+  const step = 32;
+  for (let y = 0; y <= size + step; y += step / 2) {
+    const offset = ((y / (step / 2)) % 2) * (step / 2);
+    for (let x = -step; x <= size + step; x += step) {
+      ctx.beginPath();
+      ctx.arc(x + offset, y, step * 0.44, Math.PI, 0);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(x + offset, y, step * 0.25, Math.PI, 0);
+      ctx.stroke();
+    }
+  }
+
+  return {
+    map: toTexture(ctx.canvas, 2, 2, true),
+    bump: toTexture(bumpCtx.canvas, 2, 2, false),
+  };
+}
+
+function stoneTextures(): { map: THREE.CanvasTexture; bump: THREE.CanvasTexture } | null {
+  const size = 256;
+  const ctx = tryMakeCtx(size);
+  const bumpCtx = tryMakeCtx(size);
+  if (!ctx || !bumpCtx) return null;
+  const random = rng(557);
+
+  ctx.fillStyle = '#c8c4bc';
+  ctx.fillRect(0, 0, size, size);
+  bumpCtx.fillStyle = '#808080';
+  bumpCtx.fillRect(0, 0, size, size);
+
+  // Granite speckles & weathered stone patches
+  for (let i = 0; i < 1600; i++) {
+    const x = random() * size;
+    const y = random() * size;
+    const s = 1 + random() * 3;
+    const dark = random() > 0.45;
+    ctx.fillStyle = dark ? `rgba(38,36,34,${0.06 + random() * 0.14})` : `rgba(248,246,240,${0.05 + random() * 0.12})`;
+    ctx.fillRect(x, y, s, s);
+    bumpCtx.fillStyle = dark ? '#565656' : '#a4a4a4';
+    bumpCtx.fillRect(x, y, s, s);
+  }
+
+  // Subtle weathered chisel/crack lines
+  for (let i = 0; i < 14; i++) {
+    let x = random() * size;
+    let y = random() * size;
+    ctx.strokeStyle = `rgba(42,40,36,${0.08 + random() * 0.1})`;
+    ctx.lineWidth = 1 + random();
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    bumpCtx.strokeStyle = '#383838';
+    bumpCtx.lineWidth = ctx.lineWidth;
+    bumpCtx.beginPath();
+    bumpCtx.moveTo(x, y);
+    for (let seg = 0; seg < 4; seg++) {
+      x += (random() - 0.5) * 28;
+      y += (random() - 0.5) * 28;
+      ctx.lineTo(x, y);
+      bumpCtx.lineTo(x, y);
+    }
+    ctx.stroke();
+    bumpCtx.stroke();
+  }
+
+  return {
+    map: toTexture(ctx.canvas, 1, 1, true),
+    bump: toTexture(bumpCtx.canvas, 1, 1, false),
+  };
+}
+
+function bambooTexture(): THREE.CanvasTexture | null {
+  const size = 256;
+  const ctx = tryMakeCtx(size);
+  if (!ctx) return null;
+  const random = rng(313);
+
+  ctx.fillStyle = '#d4b476';
+  ctx.fillRect(0, 0, size, size);
+
+  // Radial/woven reed rings for kasa hats
+  for (let y = 0; y < size; y += 6) {
+    ctx.fillStyle = y % 12 === 0 ? 'rgba(92,68,32,0.22)' : 'rgba(255,244,214,0.16)';
+    ctx.fillRect(0, y, size, 3);
+  }
+  for (let x = 0; x < size; x += 12) {
+    ctx.fillStyle = `rgba(74,52,24,${0.12 + random() * 0.1})`;
+    ctx.fillRect(x, 0, 2, size);
+  }
+  return toTexture(ctx.canvas, 2, 2, true);
+}
+
 export interface ThemeTextures {
   tatami: THREE.CanvasTexture;
   wall: THREE.CanvasTexture;
@@ -301,7 +531,53 @@ export interface ThemeTextures {
   banners: THREE.CanvasTexture[];
 }
 
+export interface MaterialTextures {
+  lacquer: THREE.CanvasTexture;
+  lacquerBump: THREE.CanvasTexture;
+  damascus: THREE.CanvasTexture;
+  damascusRoughness: THREE.CanvasTexture;
+  kimono: THREE.CanvasTexture;
+  kimonoBump: THREE.CanvasTexture;
+  stone: THREE.CanvasTexture;
+  stoneBump: THREE.CanvasTexture;
+  bamboo: THREE.CanvasTexture;
+}
+
 const cache = new Map<string, ThemeTextures>();
+let materialCache: MaterialTextures | null = null;
+
+export function getMaterialTextures(): MaterialTextures | null {
+  if (materialCache) return materialCache;
+  const lac = lacquerTextures();
+  const dam = damascusTextures();
+  const kim = kimonoTextures();
+  const stn = stoneTextures();
+  const bam = bambooTexture();
+  if (!lac || !dam || !kim || !stn || !bam) {
+    lac?.map.dispose();
+    lac?.bump.dispose();
+    dam?.map.dispose();
+    dam?.roughness.dispose();
+    kim?.map.dispose();
+    kim?.bump.dispose();
+    stn?.map.dispose();
+    stn?.bump.dispose();
+    bam?.dispose();
+    return null;
+  }
+  materialCache = {
+    lacquer: lac.map,
+    lacquerBump: lac.bump,
+    damascus: dam.map,
+    damascusRoughness: dam.roughness,
+    kimono: kim.map,
+    kimonoBump: kim.bump,
+    stone: stn.map,
+    stoneBump: stn.bump,
+    bamboo: bam,
+  };
+  return materialCache;
+}
 
 export function getTextures(theme: ThemeDef): ThemeTextures {
   const existing = cache.get(theme.id);
@@ -328,4 +604,16 @@ export function disposeTextures(): void {
     for (const b of set.banners) b.dispose();
   }
   cache.clear();
+  if (materialCache) {
+    materialCache.lacquer.dispose();
+    materialCache.lacquerBump.dispose();
+    materialCache.damascus.dispose();
+    materialCache.damascusRoughness.dispose();
+    materialCache.kimono.dispose();
+    materialCache.kimonoBump.dispose();
+    materialCache.stone.dispose();
+    materialCache.stoneBump.dispose();
+    materialCache.bamboo.dispose();
+    materialCache = null;
+  }
 }

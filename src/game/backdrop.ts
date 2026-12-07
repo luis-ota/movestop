@@ -257,6 +257,26 @@ export function buildBackdrop(biome: BiomeId, theme: string, seed: number): { me
     ctx.fill();
   }
 
+  // subtle distant pagoda silhouette on the far treeline
+  if (biome !== 'burnt') {
+    const px = W * 0.24;
+    const py = forestBase - 10;
+    ctx.fillStyle = hex(forestDark.clone().offsetHSL(0, 0, -0.05).getHex());
+    for (let t = 0; t < 4; t++) {
+      const w = 22 - t * 3.5;
+      const ty = py - t * 9;
+      ctx.fillRect(px - w * 0.35, ty - 7, w * 0.7, 7);
+      ctx.beginPath();
+      ctx.moveTo(px - w * 0.65, ty - 6);
+      ctx.lineTo(px + w * 0.65, ty - 6);
+      ctx.lineTo(px + w * 0.4, ty - 10);
+      ctx.lineTo(px - w * 0.4, ty - 10);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.fillRect(px - 1, py - 46, 2, 10);
+  }
+
   // a soft veil in front of the base, so the 3D meadow merges into the painting
   const veil = ctx.createLinearGradient(0, forestBase - 52, 0, forestBase + 10);
   veil.addColorStop(0, rgba(air.horizon, 0));
