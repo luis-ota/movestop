@@ -19,9 +19,10 @@ export class EnemyAvatar {
   readonly group = new THREE.Group();
   private bodyMat: THREE.MeshStandardMaterial;
   private darkMat: THREE.MeshStandardMaterial;
+  private pandaDarkMat: THREE.MeshStandardMaterial | null = null;
   private eyeMat: THREE.MeshStandardMaterial;
-  private eyeL: THREE.Mesh;
-  private eyeR: THREE.Mesh;
+  private eyeL!: THREE.Mesh;
+  private eyeR!: THREE.Mesh;
   private ring: THREE.Mesh;
   private phase = 0;
   private flashValue = 0;
@@ -38,14 +39,15 @@ export class EnemyAvatar {
   constructor(accent: number, body: number, scale: number, type: string) {
     this.still = type === 'statue';
     this.phase = Math.random() * Math.PI * 2;
+    const isPanda = type === 'gunner' || type === 'shield';
     const tex = safeMatTextures();
     this.bodyMat = new THREE.MeshStandardMaterial({
-      color: body,
-      map: this.still ? tex?.stone ?? null : tex?.lacquer ?? null,
-      bumpMap: this.still ? tex?.stoneBump ?? null : tex?.lacquerBump ?? null,
+      color: isPanda ? 0xf2efe9 : body,
+      map: isPanda ? tex?.kimono ?? null : this.still ? tex?.stone ?? null : tex?.lacquer ?? null,
+      bumpMap: isPanda || this.still ? (this.still ? tex?.stoneBump ?? null : null) : tex?.lacquerBump ?? null,
       bumpScale: this.still ? 0.03 : 0.015,
-      roughness: this.still ? 0.96 : 0.56,
-      metalness: this.still ? 0 : 0.14,
+      roughness: isPanda ? 0.78 : this.still ? 0.96 : 0.56,
+      metalness: isPanda ? 0.04 : this.still ? 0 : 0.14,
     });
     this.darkMat = new THREE.MeshStandardMaterial({
       color: 0x261f24,
@@ -58,28 +60,6 @@ export class EnemyAvatar {
       emissiveIntensity: 1.35,
       roughness: 0.3,
     });
-
-    const legL = part(capsuleGeo(0.072, 0.14), this.darkMat, -0.13, 0.14, 0);
-    const legR = part(capsuleGeo(0.072, 0.14), this.darkMat, 0.13, 0.14, 0);
-    const torso = part(cylGeo(0.24, 0.2, 0.44, 10), this.bodyMat, 0, 0.48, 0);
-    torso.scale.set(1.06, 1, 0.74);
-    const chestRim = part(cylGeo(0.25, 0.25, 0.08, 10), this.darkMat, 0, 0.32, 0);
-    chestRim.scale.set(1.06, 1, 0.75);
-    const pauldronL = part(coneGeo(0.13, 0.18, 6), this.darkMat, -0.27, 0.64, 0, 0, 0, 0.5);
-    const pauldronR = part(coneGeo(0.13, 0.18, 6), this.darkMat, 0.27, 0.64, 0, 0, 0, -0.5);
-    const head = part(sphereGeo(0.17, 10, 8), this.bodyMat, 0, 0.87, 0);
-    const mask = part(cylGeo(0.155, 0.125, 0.14, 8), this.darkMat, 0, 0.82, 0.03);
-    this.eyeL = voxel(0.055, 0.055, 0.03, this.eyeMat, -0.064, 0.88, 0.16);
-    this.eyeR = voxel(0.055, 0.055, 0.03, this.eyeMat, 0.064, 0.88, 0.16);
-    const knot = part(sphereGeo(0.055, 8, 6), this.bodyMat, 0, 1.04, -0.05);
-    this.group.add(legL, legR, torso, chestRim, pauldronL, pauldronR, head, mask, this.eyeL, this.eyeR, knot);
-
-    // Sculpted horns for standard horned archetypes
-    if (type !== 'statue' && type !== 'ninja' && type !== 'ronin' && type !== 'warden') {
-      const hornL = part(coneGeo(0.032, 0.19, 6), this.darkMat, -0.13, 1.04, 0.02, 0.15, 0, 0.38);
-      const hornR = part(coneGeo(0.032, 0.19, 6), this.darkMat, 0.13, 1.04, 0.02, 0.15, 0, -0.38);
-      this.group.add(hornL, hornR);
-    }
 
     const gunMat = new THREE.MeshStandardMaterial({
       color: 0x3a3138,
@@ -94,83 +74,98 @@ export class EnemyAvatar {
       roughness: 0.35,
     });
 
-    if (type === 'gunner' || type === 'burster') {
-      const visor = part(cylGeo(0.18, 0.19, 0.06, 8), this.darkMat, 0, 0.94, 0.02);
-      const rifle = part(cylGeo(0.026, 0.034, 0.42, 8), gunMat, 0.29, 0.52, 0.28, Math.PI / 2);
-      const muzzle = part(cylGeo(0.02, 0.026, 0.05, 8), accentMat, 0.29, 0.52, 0.5, Math.PI / 2, 0, 0, false);
-      this.group.add(visor, rifle, muzzle);
+    if (isPanda) {
+      this.buildPandaBody(type, tex, gunMat, accentMat);
+    } else {
+      const legL = part(capsuleGeo(0.072, 0.14), this.darkMat, -0.13, 0.14, 0);
+      const legR = part(capsuleGeo(0.072, 0.14), this.darkMat, 0.13, 0.14, 0);
+      const torso = part(cylGeo(0.24, 0.2, 0.44, 10), this.bodyMat, 0, 0.48, 0);
+      torso.scale.set(1.06, 1, 0.74);
+      const chestRim = part(cylGeo(0.25, 0.25, 0.08, 10), this.darkMat, 0, 0.32, 0);
+      chestRim.scale.set(1.06, 1, 0.75);
+      const pauldronL = part(coneGeo(0.13, 0.18, 6), this.darkMat, -0.27, 0.64, 0, 0, 0, 0.5);
+      const pauldronR = part(coneGeo(0.13, 0.18, 6), this.darkMat, 0.27, 0.64, 0, 0, 0, -0.5);
+      const head = part(sphereGeo(0.17, 10, 8), this.bodyMat, 0, 0.87, 0);
+      const mask = part(cylGeo(0.155, 0.125, 0.14, 8), this.darkMat, 0, 0.82, 0.03);
+      this.eyeL = voxel(0.055, 0.055, 0.03, this.eyeMat, -0.064, 0.88, 0.16);
+      this.eyeR = voxel(0.055, 0.055, 0.03, this.eyeMat, 0.064, 0.88, 0.16);
+      const knot = part(sphereGeo(0.055, 8, 6), this.bodyMat, 0, 1.04, -0.05);
+      this.group.add(legL, legR, torso, chestRim, pauldronL, pauldronR, head, mask, this.eyeL, this.eyeR, knot);
+
+      // Sculpted horns for standard horned archetypes
+      if (type !== 'statue' && type !== 'ninja' && type !== 'ronin' && type !== 'warden') {
+        const hornL = part(coneGeo(0.032, 0.19, 6), this.darkMat, -0.13, 1.04, 0.02, 0.15, 0, 0.38);
+        const hornR = part(coneGeo(0.032, 0.19, 6), this.darkMat, 0.13, 1.04, 0.02, 0.15, 0, -0.38);
+        this.group.add(hornL, hornR);
+      }
+
       if (type === 'burster') {
+        const visor = part(cylGeo(0.18, 0.19, 0.06, 8), this.darkMat, 0, 0.94, 0.02);
+        const rifle = part(cylGeo(0.026, 0.034, 0.42, 8), gunMat, 0.29, 0.52, 0.28, Math.PI / 2);
+        const muzzle = part(cylGeo(0.02, 0.026, 0.05, 8), accentMat, 0.29, 0.52, 0.5, Math.PI / 2, 0, 0, false);
         const rifleL = part(cylGeo(0.026, 0.034, 0.42, 8), gunMat, -0.29, 0.52, 0.28, Math.PI / 2);
         const muzzleL = part(cylGeo(0.02, 0.026, 0.05, 8), accentMat, -0.29, 0.52, 0.5, Math.PI / 2, 0, 0, false);
-        this.group.add(rifleL, muzzleL);
+        this.group.add(visor, rifle, muzzle, rifleL, muzzleL);
       }
-    }
-    if (type === 'sniper') {
-      const hood = part(coneGeo(0.22, 0.24, 8), this.darkMat, 0, 0.99, -0.02);
-      const rifle = part(cylGeo(0.022, 0.028, 0.78, 8), gunMat, 0.29, 0.54, 0.38, Math.PI / 2);
-      const scope = part(cylGeo(0.035, 0.035, 0.18, 8), accentMat, 0.29, 0.6, 0.34, Math.PI / 2);
-      this.group.add(hood, rifle, scope);
-    }
-    if (type === 'hunter') {
-      const bladeL = part(coneGeo(0.032, 0.5, 4), accentMat, -0.34, 0.48, 0.2, -1.25, 0, 0, false);
-      const bladeR = part(coneGeo(0.032, 0.5, 4), accentMat, 0.34, 0.48, 0.2, -1.25, 0, 0, false);
-      this.group.add(bladeL, bladeR);
-    }
-    if (type === 'shield') {
-      const helm = part(cylGeo(0.18, 0.22, 0.14, 8), this.darkMat, 0, 0.95, 0);
-      const plate = voxel(0.82, 0.9, 0.07, this.darkMat, 0, 0.55, 0.36);
-      const boss = part(octGeo(0.12), accentMat, 0, 0.56, 0.41, 0, 0, 0, false);
-      const rimTop = voxel(0.86, 0.06, 0.09, accentMat, 0, 0.98, 0.36);
-      const rimBot = voxel(0.86, 0.06, 0.09, accentMat, 0, 0.12, 0.36);
-      this.group.add(helm, plate, boss, rimTop, rimBot);
-    }
-    if (type === 'mortar') {
-      const helmet = part(kasaLatheGeo(0.36, 0.14), this.darkMat, 0, 0.96, 0);
-      const cannon = part(cylGeo(0.1, 0.12, 0.7, 10), gunMat, 0.24, 0.58, 0.4, 1.38);
-      const tubeL = part(cylGeo(0.055, 0.055, 0.42, 8), accentMat, -0.2, 0.68, -0.2);
-      const tubeR = part(cylGeo(0.055, 0.055, 0.42, 8), accentMat, 0.2, 0.68, -0.2);
-      this.group.add(helmet, cannon, tubeL, tubeR);
-    }
-    if (type === 'warden') {
-      const hat = part(kasaLatheGeo(0.42, 0.16), this.darkMat, 0, 1.0, 0);
-      const sleeveL = part(coneGeo(0.14, 0.36, 8), this.bodyMat, -0.34, 0.46, 0);
-      const sleeveR = part(coneGeo(0.14, 0.36, 8), this.bodyMat, 0.34, 0.46, 0);
-      const staff = part(cylGeo(0.025, 0.025, 1.1, 8), gunMat, 0.4, 0.56, 0.18);
-      const staffRing = part(torusGeo(0.09, 0.016, 6, 12), accentMat, 0.4, 1.12, 0.18);
-      const talisman = voxel(0.12, 0.2, 0.025, accentMat, 0.44, 0.9, 0.2);
-      talisman.rotation.z = -0.12;
-      this.group.add(hat, sleeveL, sleeveR, staff, staffRing, talisman);
-    }
-    if (type === 'statue') {
-      const bibMat = new THREE.MeshStandardMaterial({ color: 0xb8322a, map: tex?.kimono ?? null, roughness: 0.8 });
-      const cap = part(kasaLatheGeo(0.24, 0.12), this.bodyMat, 0, 0.96, 0);
-      const bib = part(cylGeo(0.22, 0.26, 0.18, 8), bibMat, 0, 0.6, 0.03);
-      const hands = part(sphereGeo(0.1, 8, 6), this.bodyMat, 0, 0.48, 0.21);
-      const plinth = part(cylGeo(0.32, 0.38, 0.12, 8), this.darkMat, 0, 0.06, 0);
-      this.group.add(cap, bib, hands, plinth);
-    }
-    if (type === 'ninja') {
-      const hood = part(sphereGeo(0.185, 10, 8), this.darkMat, 0, 0.9, -0.01);
-      hood.scale.set(1.02, 0.9, 1.04);
-      const scarf = part(capsuleGeo(0.032, 0.32), accentMat, 0, 0.93, -0.26, 1.25);
-      const sheath = part(cylGeo(0.022, 0.02, 0.85, 8), gunMat, 0, 0.6, -0.2, 0, 0, 0.7);
-      const blade = part(coneGeo(0.022, 0.44, 4), accentMat, 0.3, 0.5, 0.2, Math.PI / 2, 0, 0, false);
-      this.group.add(hood, scarf, sheath, blade);
-    }
-    if (type === 'ronin') {
-      const strawMat = new THREE.MeshStandardMaterial({ color: 0xc8a96a, map: tex?.bamboo ?? null, roughness: 0.86, side: THREE.DoubleSide });
-      const kasa = part(kasaLatheGeo(0.46, 0.17), strawMat, 0, 1.0, 0);
-      const coatL = part(coneGeo(0.14, 0.42, 8), this.bodyMat, -0.3, 0.4, 0);
-      const coatR = part(coneGeo(0.14, 0.42, 8), this.bodyMat, 0.3, 0.4, 0);
-      const sash = part(cylGeo(0.24, 0.25, 0.08, 10), accentMat, 0, 0.32, 0);
-      const scabbard = part(cylGeo(0.024, 0.02, 0.7, 8), this.darkMat, -0.3, 0.34, 0.12, Math.PI / 2, 0.2);
-      const blade = voxel(0.04, 0.05, 0.62, accentMat, 0.34, 0.48, 0.3);
-      blade.rotation.x = -0.25;
-      this.guardBlade = blade;
-      const bow = part(torusGeo(0.48, 0.02, 6, 14), gunMat, 0.12, 0.6, -0.22, 0, 0, 0.35);
-      bow.scale.set(0.55, 1.1, 1);
-      const quiver = part(cylGeo(0.06, 0.05, 0.42, 8), this.darkMat, -0.16, 0.7, -0.24, 0, 0, -0.3);
-      this.group.add(kasa, coatL, coatR, sash, scabbard, blade, bow, quiver);
+      if (type === 'sniper') {
+        const hood = part(coneGeo(0.22, 0.24, 8), this.darkMat, 0, 0.99, -0.02);
+        const rifle = part(cylGeo(0.022, 0.028, 0.78, 8), gunMat, 0.29, 0.54, 0.38, Math.PI / 2);
+        const scope = part(cylGeo(0.035, 0.035, 0.18, 8), accentMat, 0.29, 0.6, 0.34, Math.PI / 2);
+        this.group.add(hood, rifle, scope);
+      }
+      if (type === 'hunter') {
+        const bladeL = part(coneGeo(0.032, 0.5, 4), accentMat, -0.34, 0.48, 0.2, -1.25, 0, 0, false);
+        const bladeR = part(coneGeo(0.032, 0.5, 4), accentMat, 0.34, 0.48, 0.2, -1.25, 0, 0, false);
+        this.group.add(bladeL, bladeR);
+      }
+      if (type === 'mortar') {
+        const helmet = part(kasaLatheGeo(0.36, 0.14), this.darkMat, 0, 0.96, 0);
+        const cannon = part(cylGeo(0.1, 0.12, 0.7, 10), gunMat, 0.24, 0.58, 0.4, 1.38);
+        const tubeL = part(cylGeo(0.055, 0.055, 0.42, 8), accentMat, -0.2, 0.68, -0.2);
+        const tubeR = part(cylGeo(0.055, 0.055, 0.42, 8), accentMat, 0.2, 0.68, -0.2);
+        this.group.add(helmet, cannon, tubeL, tubeR);
+      }
+      if (type === 'warden') {
+        const hat = part(kasaLatheGeo(0.42, 0.16), this.darkMat, 0, 1.0, 0);
+        const sleeveL = part(coneGeo(0.14, 0.36, 8), this.bodyMat, -0.34, 0.46, 0);
+        const sleeveR = part(coneGeo(0.14, 0.36, 8), this.bodyMat, 0.34, 0.46, 0);
+        const staff = part(cylGeo(0.025, 0.025, 1.1, 8), gunMat, 0.4, 0.56, 0.18);
+        const staffRing = part(torusGeo(0.09, 0.016, 6, 12), accentMat, 0.4, 1.12, 0.18);
+        const talisman = voxel(0.12, 0.2, 0.025, accentMat, 0.44, 0.9, 0.2);
+        talisman.rotation.z = -0.12;
+        this.group.add(hat, sleeveL, sleeveR, staff, staffRing, talisman);
+      }
+      if (type === 'statue') {
+        const bibMat = new THREE.MeshStandardMaterial({ color: 0xb8322a, map: tex?.kimono ?? null, roughness: 0.8 });
+        const cap = part(kasaLatheGeo(0.24, 0.12), this.bodyMat, 0, 0.96, 0);
+        const bib = part(cylGeo(0.22, 0.26, 0.18, 8), bibMat, 0, 0.6, 0.03);
+        const hands = part(sphereGeo(0.1, 8, 6), this.bodyMat, 0, 0.48, 0.21);
+        const plinth = part(cylGeo(0.32, 0.38, 0.12, 8), this.darkMat, 0, 0.06, 0);
+        this.group.add(cap, bib, hands, plinth);
+      }
+      if (type === 'ninja') {
+        const hood = part(sphereGeo(0.185, 10, 8), this.darkMat, 0, 0.9, -0.01);
+        hood.scale.set(1.02, 0.9, 1.04);
+        const scarf = part(capsuleGeo(0.032, 0.32), accentMat, 0, 0.93, -0.26, 1.25);
+        const sheath = part(cylGeo(0.022, 0.02, 0.85, 8), gunMat, 0, 0.6, -0.2, 0, 0, 0.7);
+        const blade = part(coneGeo(0.022, 0.44, 4), accentMat, 0.3, 0.5, 0.2, Math.PI / 2, 0, 0, false);
+        this.group.add(hood, scarf, sheath, blade);
+      }
+      if (type === 'ronin') {
+        const strawMat = new THREE.MeshStandardMaterial({ color: 0xc8a96a, map: tex?.bamboo ?? null, roughness: 0.86, side: THREE.DoubleSide });
+        const kasa = part(kasaLatheGeo(0.46, 0.17), strawMat, 0, 1.0, 0);
+        const coatL = part(coneGeo(0.14, 0.42, 8), this.bodyMat, -0.3, 0.4, 0);
+        const coatR = part(coneGeo(0.14, 0.42, 8), this.bodyMat, 0.3, 0.4, 0);
+        const sash = part(cylGeo(0.24, 0.25, 0.08, 10), accentMat, 0, 0.32, 0);
+        const scabbard = part(cylGeo(0.024, 0.02, 0.7, 8), this.darkMat, -0.3, 0.34, 0.12, Math.PI / 2, 0.2);
+        const blade = voxel(0.04, 0.05, 0.62, accentMat, 0.34, 0.48, 0.3);
+        blade.rotation.x = -0.25;
+        this.guardBlade = blade;
+        const bow = part(torusGeo(0.48, 0.02, 6, 14), gunMat, 0.12, 0.6, -0.22, 0, 0, 0.35);
+        bow.scale.set(0.55, 1.1, 1);
+        const quiver = part(cylGeo(0.06, 0.05, 0.42, 8), this.darkMat, -0.16, 0.7, -0.24, 0, 0, -0.3);
+        this.group.add(kasa, coatL, coatR, sash, scabbard, blade, bow, quiver);
+      }
     }
 
     // the body only bobs as a whole; the eyes scale with the charge
@@ -208,6 +203,145 @@ export class EnemyAvatar {
         mat.transparent = true;
         this.fadeMats.push({ mat, base: mat.opacity });
       });
+    }
+  }
+
+  /**
+   * Builds a stylized warrior panda bear for the gunner (early-wave) and
+   * shield (heavy vanguard) archetypes, keeping their weapons 100% readable.
+   */
+  private buildPandaBody(
+    type: string,
+    tex: ReturnType<typeof safeMatTextures>,
+    gunMat: THREE.MeshStandardMaterial,
+    accentMat: THREE.MeshStandardMaterial,
+  ): void {
+    const blackMat = new THREE.MeshStandardMaterial({
+      color: 0x1a1a1f,
+      map: tex?.kimono ?? null,
+      roughness: 0.72,
+      metalness: 0.06,
+    });
+    this.pandaDarkMat = blackMat;
+
+    const lacquerRedMat = new THREE.MeshStandardMaterial({
+      color: 0xb82925,
+      map: tex?.lacquer ?? null,
+      bumpMap: tex?.lacquerBump ?? null,
+      bumpScale: 0.015,
+      roughness: 0.42,
+      metalness: 0.22,
+    });
+    const goldMat = new THREE.MeshStandardMaterial({
+      color: 0xd4a832,
+      roughness: 0.32,
+      metalness: 0.78,
+    });
+
+    // Chunky black legs and broad paws
+    const legL = part(capsuleGeo(0.086, 0.13), blackMat, -0.135, 0.14, 0);
+    const legR = part(capsuleGeo(0.086, 0.13), blackMat, 0.135, 0.14, 0);
+    const pawL = part(sphereGeo(0.082, 8, 6), blackMat, -0.135, 0.055, 0.035);
+    pawL.scale.set(1.02, 0.62, 1.28);
+    const pawR = part(sphereGeo(0.082, 8, 6), blackMat, 0.135, 0.055, 0.035);
+    pawR.scale.set(1.02, 0.62, 1.28);
+
+    // Off-white belly/mid-torso, black shoulder/chest band, and small round tail
+    const torso = part(cylGeo(0.245, 0.22, 0.44, 10), this.bodyMat, 0, 0.47, 0);
+    torso.scale.set(1.08, 1, 0.8);
+    const chestBand = part(cylGeo(0.252, 0.26, 0.16, 10), blackMat, 0, 0.61, 0);
+    chestBand.scale.set(1.09, 1, 0.82);
+    const tail = part(sphereGeo(0.062, 8, 6), blackMat, 0, 0.3, -0.2);
+
+    // Chunky black arms and forepaws
+    const armL = part(capsuleGeo(0.066, 0.18), blackMat, -0.275, 0.46, 0.06, -0.35, 0, 0.18);
+    const armR = part(capsuleGeo(0.066, 0.18), blackMat, 0.275, 0.46, 0.06, -0.35, 0, -0.18);
+    const handL = part(sphereGeo(0.062, 8, 6), blackMat, -0.29, 0.38, 0.15);
+    const handR = part(sphereGeo(0.062, 8, 6), blackMat, 0.29, 0.38, 0.15);
+
+    // Red lacquer obi sash with gold clasp
+    const obi = part(cylGeo(0.25, 0.255, 0.08, 10), lacquerRedMat, 0, 0.34, 0);
+    obi.scale.set(1.09, 1, 0.82);
+    const obiBuckle = voxel(0.075, 0.06, 0.04, goldMat, 0, 0.34, 0.21);
+
+    // Off-white head, round black ears, slanted oval eye patches, fierce eyes, white muzzle + black nose
+    const head = part(sphereGeo(0.188, 12, 10), this.bodyMat, 0, 0.88, 0);
+    head.scale.set(1.08, 0.96, 1.0);
+    const earL = part(sphereGeo(0.07, 10, 8), blackMat, -0.148, 1.025, 0, 0, 0, 0.32);
+    earL.scale.set(1.05, 1.0, 0.62);
+    const earR = part(sphereGeo(0.07, 10, 8), blackMat, 0.148, 1.025, 0, 0, 0, -0.32);
+    earR.scale.set(1.05, 1.0, 0.62);
+    const patchL = part(sphereGeo(0.064, 10, 8), blackMat, -0.074, 0.895, 0.152, 0, -0.22, 0.28);
+    patchL.scale.set(0.86, 1.18, 0.34);
+    const patchR = part(sphereGeo(0.064, 10, 8), blackMat, 0.074, 0.895, 0.152, 0, 0.22, -0.28);
+    patchR.scale.set(0.86, 1.18, 0.34);
+
+    this.eyeL = voxel(0.052, 0.055, 0.03, this.eyeMat, -0.072, 0.898, 0.178);
+    this.eyeL.rotation.z = 0.2;
+    this.eyeR = voxel(0.052, 0.055, 0.03, this.eyeMat, 0.072, 0.898, 0.178);
+    this.eyeR.rotation.z = -0.2;
+
+    const muzzle = part(sphereGeo(0.074, 10, 8), this.bodyMat, 0, 0.805, 0.158);
+    muzzle.scale.set(1.2, 0.8, 0.92);
+    const nose = part(sphereGeo(0.028, 8, 6), blackMat, 0, 0.836, 0.222);
+    nose.scale.set(1.32, 0.85, 0.8);
+
+    this.group.add(
+      legL,
+      legR,
+      pawL,
+      pawR,
+      torso,
+      chestBand,
+      tail,
+      armL,
+      armR,
+      handL,
+      handR,
+      obi,
+      obiBuckle,
+      head,
+      earL,
+      earR,
+      patchL,
+      patchR,
+      this.eyeL,
+      this.eyeR,
+      muzzle,
+      nose,
+    );
+
+    if (type === 'gunner') {
+      // Battle headband (hachimaki), crimson sode plates, and standard rifle
+      const headband = part(torusGeo(0.184, 0.022, 6, 16), lacquerRedMat, 0, 0.96, 0.01, Math.PI / 2 - 0.08);
+      const knot = part(sphereGeo(0.032, 6, 6), lacquerRedMat, 0, 0.96, -0.18);
+      const tailL = part(capsuleGeo(0.016, 0.12), lacquerRedMat, -0.05, 0.91, -0.24, 0.85, 0, 0.35);
+      const tailR = part(capsuleGeo(0.016, 0.12), lacquerRedMat, 0.05, 0.91, -0.24, 0.85, 0, -0.35);
+      const sodeL = part(cylGeo(0.085, 0.115, 0.14, 6), lacquerRedMat, -0.285, 0.64, 0, 0, 0, 0.45);
+      const sodeR = part(cylGeo(0.085, 0.115, 0.14, 6), lacquerRedMat, 0.285, 0.64, 0, 0, 0, -0.45);
+      const rifle = part(cylGeo(0.026, 0.034, 0.42, 8), gunMat, 0.29, 0.52, 0.28, Math.PI / 2);
+      const muzzle = part(cylGeo(0.02, 0.026, 0.05, 8), accentMat, 0.29, 0.52, 0.5, Math.PI / 2, 0, 0, false);
+      this.group.add(headband, knot, tailL, tailR, sodeL, sodeR, rifle, muzzle);
+    } else if (type === 'shield') {
+      // Bamboo-rimmed war kasa with gold crest, heavy gold-trimmed sode, and front shield
+      const bambooMat = new THREE.MeshStandardMaterial({
+        color: 0xc8a96a,
+        map: tex?.bamboo ?? null,
+        roughness: 0.84,
+        side: THREE.DoubleSide,
+      });
+      const hat = part(kasaLatheGeo(0.32, 0.13), bambooMat, 0, 1.05, 0);
+      const hatRim = part(torusGeo(0.315, 0.016, 6, 18), lacquerRedMat, 0, 1.05, 0, Math.PI / 2);
+      const crest = part(octGeo(0.052), goldMat, 0, 1.08, 0.24);
+      const sodeL = part(cylGeo(0.105, 0.145, 0.18, 6), lacquerRedMat, -0.305, 0.65, 0, 0, 0, 0.42);
+      const sodeR = part(cylGeo(0.105, 0.145, 0.18, 6), lacquerRedMat, 0.305, 0.65, 0, 0, 0, -0.42);
+      const sodeTrimL = part(torusGeo(0.125, 0.016, 6, 6), goldMat, -0.32, 0.59, 0, Math.PI / 2, 0, 0.42);
+      const sodeTrimR = part(torusGeo(0.125, 0.016, 6, 6), goldMat, 0.32, 0.59, 0, Math.PI / 2, 0, -0.42);
+      const plate = voxel(0.82, 0.9, 0.07, blackMat, 0, 0.55, 0.36);
+      const boss = part(octGeo(0.12), accentMat, 0, 0.56, 0.41, 0, 0, 0, false);
+      const rimTop = voxel(0.86, 0.06, 0.09, accentMat, 0, 0.98, 0.36);
+      const rimBot = voxel(0.86, 0.06, 0.09, accentMat, 0, 0.12, 0.36);
+      this.group.add(hat, hatRim, crest, sodeL, sodeR, sodeTrimL, sodeTrimR, plate, boss, rimTop, rimBot);
     }
   }
 
@@ -257,6 +391,10 @@ export class EnemyAvatar {
     this.flashValue = Math.max(0, this.flashValue - dt * 5);
     this.bodyMat.emissive.setRGB(this.flashValue * 0.9, this.flashValue * 0.55, this.flashValue * 0.2);
     this.bodyMat.emissiveIntensity = this.flashValue * 1.8;
+    if (this.pandaDarkMat) {
+      this.pandaDarkMat.emissive.setRGB(this.flashValue * 0.9, this.flashValue * 0.55, this.flashValue * 0.2);
+      this.pandaDarkMat.emissiveIntensity = this.flashValue * 1.4;
+    }
   }
 }
 
