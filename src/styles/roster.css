@@ -1,0 +1,112 @@
+/* roster */
+.char-card .preview {
+  height: 160px;
+}
+.char-preview .pv-skin {
+  transform: scale(1.55);
+}
+.char-head .s-name {
+  margin: 0;
+}
+.perk-tag {
+  font-family: var(--sans);
+  font-size: 7px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--vermilion);
+  white-space: nowrap;
+  background: none;
+  padding: 0;
+}
+.perk-desc {
+  font-family: var(--serif);
+  font-style: italic;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--vermilion-deep);
+  margin: 0 0 8px;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+
+/* roster: five ronin in one line on wide screens */
+.roster-grid {
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  max-width: 1400px;
+}
+@media (max-width: 1180px) {
+  .roster-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  .roster-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.char-card .preview,
+.roster-grid .shop-card .preview {
+  height: 174px;
+}
+.char-card .pv-skin-shot img,
+.roster-grid .pv-skin-shot img {
+  width: 196px;
+  height: 196px;
+}
+
+.char-head {
+  justify-content: space-between;
+  margin-bottom: 6px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.char-seal {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  background: var(--vermilion);
+  color: #fff3df;
+  font-family: var(--jp);
+  font-size: 10px;
+  line-height: 1;
+  transform: rotate(-3deg);
+  border-radius: 1px;
+}
+.char-head .perk-tag { margin-left: auto; }
+
+.roster-quote {
+  position: relative;
+  margin: clamp(26px, 4vh, 44px) 0 18px;
+  padding: 22px 0 26px;
+  border-top: 1px solid var(--line);
+  max-width: 760px;
+  overflow: hidden;
+}
+.roster-quote p {
+  font-family: var(--serif);
+  font-size: clamp(22px, 2.7vw, 34px);
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  margin: 0 0 8px;
+  max-width: 30ch;
+}
+.roster-quote small {
+  font-family: var(--sans);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  color: var(--ink-mute);
+}
+.rq-mark {
+  position: absolute;
+  right: 0;
+  top: 2px;
+  font-family: var(--jp);
+  font-size: 132px;
+  line-height: 1;
+  color: rgba(178, 58, 42, 0.06);
+  pointer-events: none;
+}

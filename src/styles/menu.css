@@ -1,0 +1,239 @@
+/* ---------------- menu ---------------- */
+.menu-hero {
+  position: relative;
+  z-index: 2;
+  margin: auto 0;
+  padding: 4vh 0 2vh;
+  max-width: 820px;
+}
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  font-family: var(--serif);
+  font-style: italic;
+  font-weight: 500;
+  font-size: clamp(13px, 1.1vw, 15px);
+  letter-spacing: 0.01em;
+  color: var(--ink-mute);
+  margin: 0 0 22px;
+}
+.eyebrow::before {
+  content: '';
+  width: 2px;
+  height: 15px;
+  display: inline-block;
+  background: var(--vermilion);
+}
+.game-title {
+  font-family: var(--serif);
+  font-weight: 700;
+  font-size: clamp(76px, 11.4vw, 164px);
+  line-height: 0.86;
+  letter-spacing: -0.045em;
+  margin: 0;
+  text-transform: uppercase;
+  user-select: none;
+  color: var(--ink);
+}
+.game-title .line {
+  display: block;
+}
+.game-title .line-2 {
+  color: var(--vermilion);
+  font-weight: 500;
+}
+.title-meta {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin-top: 30px;
+  flex-wrap: wrap;
+}
+.tagline {
+  font-size: clamp(13px, 1.12vw, 15px);
+  font-weight: 400;
+  line-height: 1.65;
+  color: var(--ink-soft);
+  max-width: 46ch;
+  margin: 0;
+}
+.tagline b {
+  font-weight: 600;
+  color: var(--ink);
+}
+.seal {
+  width: 42px;
+  height: 42px;
+  display: inline-grid;
+  place-items: center;
+  background: var(--vermilion);
+  color: var(--washi);
+  font-family: var(--jp);
+  font-size: 21px;
+  line-height: 1;
+  transform: rotate(-3deg);
+  border-radius: 2px;
+  box-shadow: 0 3px 0 rgba(138, 40, 29, 0.3);
+  flex: none;
+}
+.menu-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: clamp(24px, 3.6vh, 38px);
+  flex-wrap: wrap;
+}
+.next-line {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 30px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  max-width: 560px;
+  font-size: 10px;
+  color: var(--ink-mute);
+}
+.next-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: none;
+  color: var(--vermilion);
+  padding: 0;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+.next-chip::before {
+  content: '';
+  width: 4px;
+  height: 4px;
+  background: var(--vermilion);
+  border-radius: 50%;
+}
+.next-line strong {
+  font-family: var(--serif);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+  letter-spacing: 0;
+}
+.next-line .next-sub {
+  color: var(--ink-mute);
+  font-size: 9px;
+  letter-spacing: 0.06em;
+}
+.menu-footer {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.menu-footer .meta {
+  font-size: 9px;
+  line-height: 1.9;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-mute);
+  text-align: right;
+}
+.menu-footer .meta b {
+  color: var(--ink-soft);
+  font-weight: 600;
+}
+.controls-mini {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.hint-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 8px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-mute);
+  white-space: nowrap;
+}
+kbd {
+  font-family: var(--sans);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--ink-soft);
+  padding: 1px 3px 0;
+  border: 0;
+  border-bottom: 1px solid var(--line-strong);
+  background: none;
+  display: inline-block;
+  min-width: 0;
+  text-align: center;
+  line-height: 1.4;
+}
+
+
+/* Title treatment and in-world instruments. Keep the stage visible. */
+.menu-screen {
+  justify-content: space-between;
+  --ink: #f6ebdb;
+  --ink-soft: #e0d4c1;
+  --ink-mute: #cfbfa8;
+  --line: #e8d7bd38;
+  background: linear-gradient(90deg, #15201ffb 0%, #15201fe8 25%, #15201f7a 49%, transparent 74%),
+    linear-gradient(0deg, #101917e8, transparent 24%, transparent 82%, #10191791);
+}
+.menu-screen .topbar { border-bottom-color: var(--line); }
+.menu-screen .coin-pill, .menu-screen .icon-btn:hover { background: #1c2726b8; }
+.menu-screen .eyebrow { font-family: var(--sans); font-style: normal; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; margin-bottom: 24px; }
+.menu-screen .eyebrow::before { display: none; }
+.menu-screen .seal { width: 29px; height: 29px; font-size: 16px; box-shadow: none; color: #fff0dc; }
+.menu-screen .game-title { font-size: clamp(77px, 10.6vw, 154px); letter-spacing: -.077em; line-height: .76; }
+.menu-screen .game-title .line-2 { color: #eca184; font-weight: 700; }
+.menu-screen .title-meta { margin-top: 27px; }
+.menu-screen .tagline { font-size: 15px; }
+.menu-screen .menu-actions .btn:not(.ghost) { background: #e9dcc5; color: #1c2522; border-color: transparent; min-width: 134px; }
+.menu-screen .menu-actions .btn:not(.ghost):hover { background: #fff1d9; }
+.menu-screen .menu-actions .ghost { border-color: transparent; }
+.menu-screen .menu-actions .ghost:hover { background: #f7e6ca15; }
+.menu-screen .next-line { width: fit-content; padding-right: 12px; }
+.menu-screen .next-chip { color: #eca184; }
+.menu-screen button:focus-visible { outline-color: #eca184; }
+.menu-screen .menu-footer .meta { white-space: nowrap; }
+
+
+@media (max-width: 620px) {
+  .menu-screen {
+    background: linear-gradient(0deg, #15201f 0%, #15201fec 31%, #15201f9c 58%, #15201f20 80%, #15201fa6);
+  }
+  .menu-screen .menu-hero { margin: auto 0 0; padding: 14vh 0 3vh; }
+  .menu-screen .game-title { font-size: clamp(65px, 19vw, 100px); }
+  .menu-screen .menu-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    width: 100%;
+  }
+  .menu-screen .menu-actions .btn {
+    width: 100%;
+    padding-inline: 10px;
+    justify-content: center;
+    text-align: center;
+  }
+  .menu-screen .menu-actions .btn:not(.ghost) { min-width: 92px; }
+  .menu-screen .menu-footer .meta { text-align: left; }
+}
+@media (max-height: 700px) {
+  .menu-screen .menu-hero { padding-block: 1vh; }
+  .menu-screen .game-title { font-size: clamp(58px, min(16vw, 13vh), 102px); }
+}

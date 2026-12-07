@@ -1,0 +1,58 @@
+/* Accessibility settings and opt-in interface motion reduction. */
+.accessibility-settings {
+  box-sizing: border-box;
+  width: min(100%, 680px);
+  max-height: 100%;
+  overflow-y: auto;
+  margin: auto;
+  padding: 24px;
+  background: #172321;
+  color: #fff4e6;
+  font-size: 1rem;
+  line-height: 1.5;
+}
+.accessibility-settings h1 { margin: 0 0 12px; font-size: 1.8rem; }
+.accessibility-settings p { margin: 12px 0; }
+.accessibility-settings fieldset { margin: 24px 0; padding: 16px; border: 1px solid #a99d8d; }
+.accessibility-settings legend { padding: 0 8px; font-weight: bold; }
+.accessibility-settings .settings-motion, .accessibility-settings .settings-key {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 48px;
+}
+.accessibility-settings .settings-motion { justify-content: flex-start; }
+.accessibility-settings input { width: 24px; height: 24px; }
+.accessibility-settings select, .accessibility-settings button {
+  min-height: 44px;
+  padding: 8px 12px;
+  color: #fff4e6;
+  background: #253b37;
+  border: 1px solid #d7c9b5;
+  font: inherit;
+}
+.accessibility-settings button { margin: 8px 12px 8px 0; cursor: pointer; }
+.accessibility-settings :focus-visible { outline: 3px solid #ffde8a; outline-offset: 3px; }
+.accessibility-settings .settings-status { min-height: 1.5em; }
+html.accessibility-reduced-motion *,
+html.accessibility-reduced-motion *::before,
+html.accessibility-reduced-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+html.accessibility-reduced-motion .flash-red,
+html.accessibility-reduced-motion .flash-special { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .flash-red, .flash-special { display: none; }
+}

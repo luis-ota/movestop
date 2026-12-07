@@ -1,58 +1,19 @@
-import {
-  ACTS,
-  LEVELS,
-  LevelDef,
-} from '../game/levels';
-import {
-  PACKS,
-  SKINS,
-  THEMES,
-  TRAILS,
-  UPGRADES,
-  type CosmeticDef,
-  type CoinPack,
-  findItem,
-  findPack,
-  findSkin,
-  findTheme,
-  findTrail,
-  REVIVE_COST,
-  REVIVE_COST_STEP,
-  SkinDef,
-} from '../game/catalog';
 import type { SaveData } from '../game/save';
-import { applyMotionSetting, renderSettings } from './settings';
+import { applyMotionSetting } from './settings';
 import type { CombatAction, ControlPreferences } from '../game/control-preferences';
 import { updateBindingHints } from './binding-hints';
-import { DIFFICULTIES, DIFFICULTY_ORDER, getDifficulty, isDifficulty, type Difficulty } from '../game/difficulty';
 import type { HudState, LevelInfo } from '../game/game';
-import { formatBRL, recoveryKey, restorePayments, syncPayments, paidWallet, savedRecoveryKey, RecoveryKeyReplacementError, paymentsAvailable } from '../game/payments';
-import { purchaseSource, type PurchaseQuote } from '../game/shop-economy';
-import * as THREE from 'three';
-import { PlayerAvatar } from '../game/voxel';
-import { bindTouchLifecycle, duelTouchHud, emptyTouchHud, renderTouchHud, TouchFireSources, loadDragToFire, saveDragToFire } from './mobile-controls';
+import type { PurchaseQuote } from '../game/shop-economy';
+import { bindTouchLifecycle, TouchFireSources, loadDragToFire } from './mobile-controls';
 import type { DuelSnapshot } from '../shared/duel';
-import { LEADERBOARD_PATH } from '../shared/leaderboard';
-import { leaderboardEnabled, renderLeaderboard } from './leaderboard';
+import { leaderboardEnabled } from './leaderboard';
 
 import {
   coin,
-  fmtTime,
   fmtCoins,
-  breaks,
-  starsRow,
   ICONS,
-  upgradeIcon,
-  skinThumbCache,
-  skinThumb,
-  skinPreview,
-  themePreview,
-  trailPreview,
-  itemPreview,
-  packPreview,
   iconButton,
   placeCrosshair,
-  toSentenceAct,
   type ShopTab,
   type DeathView,
   type WinView,

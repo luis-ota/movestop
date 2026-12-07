@@ -85,49 +85,21 @@ O mesmo padrão, com `ui` no lugar de `g`:
 
 **Junto com o i18n:** ao migrar uma tela para o catálogo de tradução, mexa só no módulo dela. As PRs ficam pequenas e não entram em conflito.
 
-## CSS (`src/style.css`)
+## `src/ui`: UI Split Verification (#23)
 
-### Feito
-- **10 seletores de 6 classes sem uso** em nenhum `.ts` ou no `index.html`: `.outline`, `.stamp`, `.price--brl`, `.method-row`, `.checkout-success` (com `h3`, `p` e `.show`), `.success-mark` (com `svg`). Eram restos da tela antiga de compra e do título.
-- **15 de 25 seletores repetidos no nível raiz** viraram um bloco só, por exemplo `.menu-screen`, `.hud-top`, `.hud-left`, `.boss-name`, `.boss-hp`, `.roster-grid`, `.touch-btn` e `body.touch .crosshair`. A união só foi feita quando nenhuma regra entre os dois blocos define as mesmas propriedades para seletores com classes em comum, para não mudar a cascata.
+- **Router boundary:** `UI` (`src/ui/ui.ts`) holds shared state and delegates screen rendering to `src/ui/screens/*`, `src/ui/hud/*`, `src/ui/touch-hud.ts`, `src/ui/checkout-modal.ts`, `src/ui/effects.ts`, and `src/ui/ui-actions.ts`.
+- **Zero runtime circular imports:** Audited every module under `src/ui/` — all sub-modules import `UI` strictly as a type (`import type { UI }`). Unused legacy imports in `src/ui/ui.ts` were removed.
 
-### Como foi verificado
-Os estilos computados de **todos os elementos** (e `::before`/`::after`) foram comparados com o CSS antigo e o novo aplicados ao mesmo DOM, em 17 telas e três janelas (desktop 1280×720, celular 844×390 com toque, janela estreita 420×800):
-- telas: menu, fases, personagens, loja (5 abas), modal, briefing, HUD das fases 1, 7 e 9, pausa, morte, vitória, ranking;
-- as fontes ficaram fixas numa folha separada durante a troca, e as animações foram canceladas antes de cada leitura;
-- resultado: nenhuma diferença de estilo, fora larguras de texto que variam entre leituras mesmo sem trocar o CSS.
+## CSS Modularization & Lazy-Loading (#22)
 
-Também rodaram o `layout.e2e.ts` (42/42) e as capturas dos 10 viewports foram comparadas com o `main`.
+### Completed
+- **Removed dead classes & merged duplicates:** Removed 10 unused selectors (6 dead classes) and merged all remaining duplicate root-level selectors (`.level-card .go`, `.screen.hud-screen`, `.hud-bottom`, `.hud-screen .ability`, `.hud-screen .obj-label`, `.hud-screen .hud-hints .hint-row`, `.radar`, `.focus-track`, `.focus-track i`, `.aim-hint`) while preserving exact cascade order and specificity.
+- **Cleaned up `!important`:** Removed unnecessary `!important` from HUD `text-transform: none` and `body.touch .hud-bottom { animation: none }`. Only the 8 reduced-motion accessibility overrides (`settings.css`) and 2 intentional overrides (`body.touch .crosshair` and `.hud-screen .hud-objective[hidden]` in `hud.css`) remain.
+- **Standardized breakpoints:** Documented the fixed breakpoint tiers in `src/styles/tokens.css` (`1180px`, `900px`, `760px`, `680px`/`681px`, `620px`, `440px`, height `700px`/`620px`/`440px`, `pointer: coarse`, `prefers-reduced-motion: reduce`) and consolidated duplicate `@media` blocks.
+- **Modularized `src/style.css`:** Split `src/style.css` into 13 ordered layer/screen stylesheets under `src/styles/` (`tokens.css`, `base.css`, `menu.css`, `levels.css`, `briefing.css`, `shop.css`, `roster.css`, `overlays.css`, `modals.css`, `hud.css`, `touch.css`, `settings.css`, `responsive.css`) imported in exact cascade order from `src/style.css`.
+- **Lazy-loaded non-initial CSS:** Moved `.online-forfeit` and `.online-hud` rules into `src/online.css`, moved `first-play-tutorial.css` import into `src/ui/first-play-tutorial.ts`, and switched `src/main.ts` to dynamically `import('./ui/online')` and `import('./ui/first-play-tutorial')` on demand.
 
-### Ficou separado de propósito (10 repetições)
-Nestes casos uma regra entre os dois blocos define as mesmas propriedades, e unir mudaria qual delas vence:
-- `.level-card .go`
-- `.screen.hud-screen`
-- `.hud-bottom`
-- `.hud-screen .ability`
-- `.hud-screen .obj-label`
-- `.hud-screen .hud-hints .hint-row`
-- `.radar`
-- `.focus-track` e `.focus-track i`
-- `.aim-hint`
-
-Para unir, é preciso decidir a ordem caso a caso e conferir com a comparação de estilos computados.
-
-### Próximos passos (não feitos)
-- **Pontos de quebra:** há 17 media queries diferentes. As mais repetidas são:
-  - `max-width: 760px` (4×);
-  - `pointer: coarse` (4×);
-  - `max-height: 440px` (2×);
-  - `max-width: 620px` (2×);
-  - o par `max-width: 680px` / `min-width: 681px`.
-
-  CSS não aceita variáveis em `@media`. Uma lista fixa de faixas (celular em paisagem, ≤680×≤440, tablet, desktop) deve ser combinada antes de reescrever.
-- **`!important` (13):**
-  - 8 são do movimento reduzido (o do sistema e o local) e devem ficar;
-  - `[hidden]` no objetivo do HUD e `body.touch .crosshair` são intencionais;
-  - os que valem rever: `text-transform` no HUD (linha ~3100) e `body.touch .hud-bottom { animation }`.
-- **CSS por tela:** dividir `style.css` em arquivos importados pelos módulos de `src/ui/screens`. O Vite concatena na ordem dos imports, e isso muda a cascata, então cada passo precisa da comparação de estilos computados.
-- **Carregar sob demanda:** `online.css` (42 kB) e o CSS do tutorial (18 kB) entram no primeiro acesso. Carregar o duelo online com `import()` dinâmico tira os dois do pacote inicial.
+### Remaining (out of CSS/UI scope)
 - **`PlayerStats`:** juntar munição, recargas e janelas do jogador num valor derivado (base + dificuldade + melhorias). É o próximo passo do `game.ts` e um pré-requisito do modo Sobrevivência (`docs/research/survival-and-stopped-time.md`).
 
 ## Como continuar sem regredir

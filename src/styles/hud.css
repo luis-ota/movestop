@@ -1,0 +1,781 @@
+/* ---------------- HUD ---------------- */
+.screen.hud-screen {
+  pointer-events: none;
+  justify-content: space-between;
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+}
+.hud-screen button {
+  pointer-events: auto;
+}
+.hud-top {
+  display: grid;
+  align-items: start;
+  justify-content: space-between;
+  gap: 12px;
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+}
+.hud-left {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  align-items: flex-start; min-width: 0;
+}
+.ammo-card {
+  background: rgba(243, 239, 228, 0.86);
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--vermilion);
+  border-radius: 2px;
+  padding: 10px 14px 11px;
+  min-width: 118px;
+  box-shadow: 0 8px 24px rgba(25, 24, 21, 0.08);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+.ammo-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 8px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--ink-mute);
+}
+.ammo-label .js-level {
+  opacity: 0.75;
+  letter-spacing: 0.08em;
+}
+.ammo-value {
+  font-family: var(--serif);
+  font-weight: 700;
+  font-size: 40px;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-top: 3px;
+}
+.ammo-value small {
+  font-family: var(--sans);
+  font-size: 8px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  color: var(--ink-mute);
+}
+.ammo-pips {
+  display: flex;
+  gap: 3px;
+  margin-top: 7px;
+  min-height: 4px;
+  flex-wrap: wrap;
+  max-width: 122px;
+}
+.ammo-pip {
+  width: 10px;
+  height: 3px;
+  background: var(--ink-soft);
+}
+.hp-row {
+  display: flex;
+  gap: 3px;
+  margin-top: 7px;
+}
+.hp-cell {
+  width: 12px;
+  height: 4px;
+  background: var(--vermilion);
+}
+.hp-cell.lost {
+  background: rgba(25, 24, 21, 0.14);
+}
+.unarmed-tag {
+  font-size: 7.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--vermilion);
+  text-transform: uppercase;
+  margin-top: 7px;
+}
+.abilities {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 124px;
+}
+.ability {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 6.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-mute);
+  padding: 3px 6px;
+  background: rgba(243, 239, 228, 0.7);
+  border-left: 1px solid var(--line-strong);
+  backdrop-filter: blur(5px);
+}
+.ab-key {
+  font-size: 6px;
+  color: var(--ink-mute);
+  opacity: 0.75;
+}
+.ab-name {
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+.ab-bar {
+  flex: 1;
+  height: 2px;
+  background: rgba(25, 24, 21, 0.14);
+  overflow: hidden;
+}
+.ab-bar i {
+  display: block;
+  height: 100%;
+  width: 100%;
+  background: var(--moss);
+  transition: width 0.1s linear;
+}
+.ability:nth-child(2) .ab-bar i {
+  background: var(--vermilion);
+}
+.hud-objective {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  background: rgba(243, 239, 228, 0.82);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  padding: 6px 15px 7px;
+  box-shadow: 0 8px 22px rgba(25, 24, 21, 0.08);
+  backdrop-filter: blur(8px);
+  max-width: 46vw;
+}
+.hud-objective .obj-label {
+  font-family: var(--serif);
+  font-style: italic;
+  font-size: 9px;
+  color: var(--ink-mute);
+  white-space: nowrap;
+}
+.hud-objective .obj-main {
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+.hud-objective .obj-main b {
+  font-family: var(--serif);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0;
+  color: var(--vermilion);
+  line-height: 0.8;
+}
+.hud-right {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.hud-stat {
+  background: rgba(243, 239, 228, 0.78);
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  padding: 6px 9px;
+  text-align: right;
+  min-width: 56px;
+  backdrop-filter: blur(8px);
+}
+.hud-stat .k {
+  display: block;
+  font-size: 6.5px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--ink-mute);
+}
+.hud-stat .v {
+  font-family: var(--serif);
+  font-weight: 700;
+  font-size: 15px;
+  letter-spacing: 0;
+  color: var(--ink);
+  line-height: 1.2;
+}
+.hud-stat .v.gold {
+  color: var(--gold);
+}
+.hud-right .icon-btn {
+  background: rgba(243, 239, 228, 0.7);
+  border-color: var(--line);
+  backdrop-filter: blur(6px);
+  width: 34px;
+  height: 34px;
+}
+.hud-bottom {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+}
+.time-meter {
+  width: min(230px, 38vw);
+  background: rgba(243, 239, 228, 0.78);
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  padding: 7px 9px 8px;
+  backdrop-filter: blur(8px);
+}
+.time-meter .tm-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 7px;
+  font-weight: 600;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: var(--ink-mute);
+  margin-bottom: 5px;
+}
+.tm-state {
+  font-family: var(--serif);
+  font-style: italic;
+  font-size: 10px;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ink-mute);
+  transition: color 0.2s;
+}
+.time-meter.stopped .tm-state {
+  color: var(--vermilion);
+}
+.tm-bar {
+  height: 2px;
+  background: rgba(25, 24, 21, 0.14);
+}
+.tm-fill {
+  height: 100%;
+  width: 4%;
+  background: var(--moss);
+  transition: width 0.1s linear, background 0.2s;
+}
+.time-meter.stopped .tm-fill {
+  background: var(--vermilion);
+}
+.hud-hints {
+  display: flex;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 340px;
+}
+.hud-hints .hint-row {
+  background: rgba(243, 239, 228, 0.66);
+  border: 1px solid var(--line);
+  padding: 3px 6px;
+  backdrop-filter: blur(5px);
+}
+.time-vignette {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.4s;
+  box-shadow: inset 0 0 160px rgba(12, 24, 25, 0.22);
+  z-index: 2;
+  background: radial-gradient(circle at 50% 46%, transparent 44%, rgba(9, 17, 18, 0.32) 100%);
+}
+.time-vignette.on {
+  opacity: 1;
+}
+.flash-red {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: rgba(178, 58, 42, 0.46);
+  opacity: 0;
+  z-index: 3;
+}
+.flash-red.hit {
+  animation: hitflash 0.36s ease-out;
+}
+@keyframes hitflash {
+  from {
+    opacity: 0.8;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+/* crosshair */
+.crosshair {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 26px;
+  height: 26px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 8;
+  display: none;
+  filter: drop-shadow(0 0 1px rgba(243, 239, 228, 0.9)) drop-shadow(0 0 1.5px rgba(25, 24, 21, 0.8));
+  /* placeCrosshair() moves it with transform: its own layer, so following the
+     mouse is a compositor move, not a relayout + re-filter */
+  will-change: transform;
+}
+.crosshair.active {
+  display: block;
+}
+.crosshair::before,
+.crosshair::after {
+  content: '';
+  position: absolute;
+  background: var(--washi);
+}
+.crosshair::before {
+  left: 50%;
+  top: -5px;
+  width: 1px;
+  height: 5px;
+  transform: translateX(-50%);
+  box-shadow: 0 31px 0 var(--washi);
+}
+.crosshair::after {
+  top: 50%;
+  left: -5px;
+  height: 1px;
+  width: 5px;
+  transform: translateY(-50%);
+  box-shadow: 31px 0 0 var(--washi);
+}
+.crosshair .ring {
+  position: absolute;
+  inset: 9px;
+  border: 1px solid var(--washi);
+  border-radius: 50%;
+  transition: transform 0.1s var(--ease), border-color 0.1s;
+}
+.crosshair .dot {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--vermilion);
+  transform: translate(-50%, -50%);
+}
+.crosshair.shoot .ring {
+  transform: scale(1.6);
+  border-color: var(--vermilion);
+}
+.crosshair.parry .ring {
+  transform: scale(2.1);
+  border-color: var(--washi);
+}
+
+/* boss: the centre item of the top row (#9), so the flex layout keeps it
+   clear of the ammo card and the time/fragment stats at every width */
+/* boss: a long, thin bar low and centred, the name above it (Dark Souls
+   style). No numbers on screen (they stay for screen readers); the pale
+   segment is the damage just taken and catches up after a beat. Flat
+   colours and transforms only: nothing here re-blurs the live game. */
+.boss-bar {
+  /* the middle item of the HUD's bottom row, between the world-time meter and
+     the radar/hints: the row shares the width, so it can never cover them */
+  position: relative;
+  flex: 0 1 640px;
+  min-width: 0;
+  align-self: flex-end;
+  margin-bottom: 8px;
+  z-index: 4;
+  pointer-events: none;
+}
+/* wide windows: three columns with equal sides, so the bar stays centred
+   even though the hints are wider than the time meter (they wrap instead).
+   The bar leaves the sides ~44rem in all, so larger text (zoom, the root
+   text setting) shrinks the bar rather than stacking the hints into a tower */
+@media (min-width: 681px) {
+  body:not(.touch) .hud-bottom {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, min(640px, 46vw, calc(100vw - 44rem))) minmax(0, 1fr);
+    align-items: end;
+  }
+  body:not(.touch) .hud-bottom .time-meter { grid-column: 1; justify-self: start; max-width: 100%; min-width: 0; }
+  body:not(.touch) .hud-bottom .boss-bar { grid-column: 2; width: 100%; }
+  body:not(.touch) .hud-bottom .hud-tools { grid-column: 3; justify-self: end; }
+}
+/* narrow and tall windows: the bar takes a line of its own above the row,
+   only while it is shown (the row itself never wraps) */
+@media (max-width: 680px) and (min-height: 441px) {
+  body:not(.touch) .hud-bottom:has(.boss-bar:not([hidden])) { flex-wrap: wrap; }
+  body:not(.touch) .hud-bottom .boss-bar { order: -1; flex-basis: 100%; margin-bottom: 2px; }
+}
+/* narrow and short windows (e.g. 200% zoom): UI.placeBossBar moves the bar
+   into the top row's centre lane, which is free during a boss fight */
+.hud-center .boss-bar { width: min(440px, 100%); margin: 0; }
+.hud-center .boss-name { font-size: 12px; }
+.boss-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 1px 6px;
+}
+.boss-name {
+  font-family: var(--serif);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: #efe6d2;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9), 0 0 14px rgba(0, 0, 0, 0.6); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.boss-track {
+  position: relative;
+  height: 9px;
+  background: rgba(12, 9, 8, 0.78);
+  border: 1px solid rgba(206, 178, 122, 0.55);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.65), 0 6px 18px rgba(0, 0, 0, 0.45);
+}
+.boss-track i {
+  position: absolute;
+  inset: 1px auto 1px 1px;
+  max-width: calc(100% - 2px);
+  width: 100%;
+}
+.boss-lag {
+  background: rgba(236, 196, 124, 0.82);
+  transition: width 0.6s cubic-bezier(0.4, 0, 0.2, 1) 0.45s;
+}
+.boss-fill {
+  background: linear-gradient(180deg, #b3271d 0%, #8c1a13 55%, #64110c 100%);
+  transition: width 0.12s linear;
+}
+.boss-bar.heal .boss-lag,
+.boss-bar.heal .boss-fill {
+  transition: none;
+}
+
+
+.hud-screen {
+  color: #f4ead7;
+  --ink: #f4ead7;
+  --ink-soft: #e5dac5;
+  --ink-mute: #dfd1b9;
+  --line: #ead9bd40;
+  --vermilion: #f4987e;
+  --moss: #bed8b4; --gold: #e8c984;
+}
+.hud-screen .ammo-card, .hud-screen .ability, .hud-screen .hud-objective,
+.hud-screen .hud-stat, .hud-screen .hud-right .icon-btn, .hud-screen .time-meter,
+.hud-screen .hud-hints .hint-row {
+  background: #172320df;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-radius: 0;
+}
+.hud-screen .hud-right .icon-btn:hover { background: #34423d; }
+.hud-screen .tm-bar, .hud-screen .ab-bar { background: #f6ebdb32; }
+.hud-screen .ammo-value, .hud-screen .hud-stat .v { font-variant-numeric: tabular-nums; }
+.hud-screen .ammo-value { color: var(--ink); }
+.hud-screen .hp-cell.lost { background: #f6ebdb32; }
+.hud-screen .tm-head, .hud-screen .ammo-label { font-size: 9px; }
+.hud-screen .tm-state { font-size: 13px; }
+
+
+/* ---------------- HUD refinements ---------------- */
+.hud-screen .ammo-label,
+.hud-screen .ability,
+.hud-screen .ab-name,
+.hud-screen .hud-stat .k,
+.hud-screen .obj-label,
+.hud-screen .tm-head,
+.hud-screen .unarmed-tag,
+.hud-screen .hud-hints .hint-row {
+  text-transform: none;
+  letter-spacing: 0.04em;
+}
+.hud-screen .ammo-label { font-size: 9px; letter-spacing: 0.08em; }
+.hud-screen .ability {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  letter-spacing: 0.02em;
+  overflow-wrap: anywhere;
+}
+.hud-screen .ab-name { font-weight: 600; }
+.hud-screen .hud-stat .k { font-size: 8px; letter-spacing: 0.06em; }
+.hud-screen .obj-label { font-size: 8px; letter-spacing: 0.1em; opacity: 0.8; }
+.hud-screen .tm-head { font-size: 8px; letter-spacing: 0.06em; }
+.hud-screen .unarmed-tag { font-size: 8px; letter-spacing: 0.04em; }
+.hud-screen .hud-hints .hint-row { display: block; font-size: 8px; }
+.hud-tools {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+}
+.radar {
+  width: 124px;
+  height: 124px;
+  position: relative;
+  /* box-shadow, not filter: drop-shadow. A filter is re-run every time the radar
+     canvas redraws (12.5 times a second); measured at ~9% of a CPU core on its
+     own. The radar is a circle, so a round box-shadow looks the same. */
+  border-radius: 50%;
+  box-shadow: 0 8px 18px rgba(10, 14, 12, 0.22);
+}
+.radar::after {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  border: 1px solid rgba(243, 239, 228, 0.16);
+  pointer-events: none;
+}
+.radar canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  /* its own layer: redrawing the radar no longer repaints the shadow behind it */
+  will-change: transform;
+}
+.radar-n {
+  position: absolute;
+  top: -1px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-family: var(--serif);
+  font-size: 9px;
+  color: #f3efe4b3;
+  letter-spacing: 0.1em;
+}
+@media (max-width: 760px) {
+  .radar { width: 96px; height: 96px; }
+}
+@media (max-height: 620px) {
+  .radar { display: none; }
+}
+
+/* time stopped: cold, quiet, not a damage flash */
+
+/* force sentence case where the compact labels were still shouting */
+.hud-screen .hud-objective .obj-label,
+.hud-screen .hud-objective .obj-main,
+.hud-screen .ability,
+.hud-screen .ab-name,
+.hud-screen .ab-key,
+.hud-screen .tm-head,
+.hud-screen .tm-head span,
+.hud-screen .hud-hints,
+.hud-screen .hud-hints .hint-row,
+.hud-screen .hud-stat .k,
+.hud-screen .ammo-label,
+.hud-screen .unarmed-tag {
+  text-transform: none;
+}
+.hud-screen .obj-main { font-size: 10px; letter-spacing: 0.02em; }
+.hud-screen .obj-main b { font-size: 12px; }
+.hud-screen .hud-objective { padding: 7px 16px 8px; min-width: 170px; }
+
+/* Iai flash */
+.flash-special {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+  opacity: 0;
+  background:
+    radial-gradient(circle at 50% 56%, rgba(255, 248, 230, 0.75), transparent 28%),
+    linear-gradient(180deg, rgba(178, 58, 42, 0.12), transparent 38%);
+  mix-blend-mode: screen;
+}
+.flash-special.on {
+  animation: iaiflash 0.55s cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes iaiflash {
+  0% { opacity: 0; }
+  12% { opacity: 0.9; }
+  100% { opacity: 0; }
+}
+
+/* a well-timed deflection (#15): a short gold callout, transform/opacity only */
+.deflect-callout {
+  position: fixed;
+  left: 50%;
+  top: 30%;
+  z-index: 5;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, 0) scale(0.9);
+  font-family: 'Shippori Mincho', serif;
+  font-size: clamp(22px, 3.4vw, 40px);
+  letter-spacing: 0.32em;
+  text-transform: uppercase;
+  color: #ffd76a;
+  text-shadow: 0 2px 0 rgba(60, 30, 0, 0.55), 0 0 18px rgba(255, 196, 64, 0.55);
+}
+.deflect-callout.on {
+  animation: deflectcall 0.75s cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes deflectcall {
+  0% { opacity: 0; transform: translate(-50%, 6px) scale(0.9); }
+  14% { opacity: 1; transform: translate(-50%, 0) scale(1.04); }
+  70% { opacity: 1; transform: translate(-50%, -4px) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -10px) scale(1); }
+}
+
+/* author display rules beat the [hidden] attribute: restate it for the top row */
+.hud-objective[hidden],
+.boss-bar[hidden] {
+  display: none;
+}
+
+/* focus / Iai meter */
+.focus-meter {
+  width: 124px;
+  margin-top: 4px;
+  padding: 5px 7px 6px;
+  background: #172320d6;
+  border-left: 1px solid var(--line-strong);
+}
+.focus-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 4px;
+  font-size: 7px;
+  letter-spacing: 0.08em;
+  text-transform: none;
+  color: var(--ink-mute);
+}
+.focus-key {
+  display: inline-grid;
+  place-items: center;
+  width: 12px;
+  height: 12px;
+  border: 1px solid rgba(244, 234, 215, 0.28);
+  font-size: 6.5px;
+  color: var(--ink-soft);
+}
+.focus-label { flex: 1; color: var(--ink-soft); }
+.focus-pct {
+  font-family: var(--serif);
+  font-size: 8px;
+  font-style: italic;
+  color: var(--ink-mute);
+}
+.focus-track {
+  height: 3px;
+  background: rgba(244, 234, 215, 0.16);
+  overflow: hidden;
+}
+.focus-track i {
+  display: block;
+  width: 0;
+  height: 100%;
+  background: var(--gold);
+  box-shadow: 0 0 6px rgba(169, 131, 55, 0.35);
+  transition: width 0.16s linear, background 0.2s;
+}
+.focus-meter.ready {
+  border-left-color: var(--gold);
+  background: #2a2418df;
+}
+.focus-meter.ready .focus-label,
+.focus-meter.ready .focus-pct { color: #f0cd85; }
+.focus-meter.ready .focus-track i {
+  background: #f0cd85;
+  box-shadow: 0 0 8px rgba(240, 205, 133, 0.8);
+  animation: focuspulse 1.5s ease-in-out infinite;
+}
+@keyframes focuspulse {
+  50% { opacity: 0.55; }
+}
+
+/* desktop reticle while the online duel is active */
+body.duel .crosshair { display: block; }
+body.touch .crosshair { display: none !important; }
+
+/* Keep remapped key names intact and suppress decorative full-screen flashes. */
+.hud-screen [data-binding].focus-key {
+  width: auto;
+  min-width: 12px;
+  padding-inline: 2px;
+  white-space: nowrap;
+}
+
+/* Readable HUD labels and a 44px pause/mute target, without changing mobile positioning. */
+.hud-screen .hud-right .icon-btn { width: 44px; height: 44px; flex: none; }
+.hud-screen .ammo-label,
+.hud-screen .ammo-value small,
+.hud-screen .ability,
+.hud-screen .ab-key,
+.hud-screen .focus-head,
+.hud-screen .focus-key,
+.hud-screen .focus-pct,
+.hud-screen .hud-objective .obj-label,
+.hud-screen .hud-objective .obj-main,
+.hud-screen .hud-hints .hint-row,
+.hud-screen .time-meter .tm-head,
+.hud-screen .tm-state,
+.hud-screen .hud-stat .k,
+
+.hud-screen .focus-key { width: auto; height: auto; min-width: 1em; }
+
+/* Keep gameplay overlays inside the visible, safe viewport and reserve separate
+   lanes for the objective, boss and world-time indicators. */
+.hud-center { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; min-width: 0; }
+.hud-center > * { grid-area: 1 / 1; max-width: 100%; }
+.hud-center .hud-objective { position: static; transform: none; min-width: 0; }
+/* an objective hidden for a boss stays hidden, whatever the touch layout says */
+.hud-screen .hud-objective[hidden] { display: none !important; }
+/* on touch the bar sits between the thumbs, just above the world-time meter */
+@media (pointer: coarse) {
+  body.touch .boss-bar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    margin-inline: auto;
+    bottom: calc(max(12px, env(safe-area-inset-bottom)) + 56px);
+    width: min(400px, 40vw);
+  }
+  body.touch .boss-name { font-size: 12px; }
+  body.touch .boss-head { margin-bottom: 4px; }
+  body.touch .boss-track { height: 7px; }
+}
+.boss-hp {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap; flex: none; }
+
+
+/* Keep readable HUD text on dark surfaces even over a bright scene. */
+.hud-screen .unarmed-tag,
+.hud-screen .hud-hints [data-binding] { font-size: 0.75rem; }
+.hud-screen .abilities, .hud-screen .focus-meter { width: 12rem; max-width: 100%; }
+.hud-screen .ability, .hud-screen .focus-head, .hud-screen .time-meter .tm-head { flex-wrap: wrap; }
+.hud-screen .hud-objective .obj-main { display: block; text-align: center; }
+.hud-screen .hud-objective .obj-label, .hud-screen .hud-objective .obj-main,
+.hud-screen .hud-hints .hint-row { white-space: normal; overflow-wrap: anywhere; }
+.hud-screen .hud-hints [data-binding] { display: inline; }
+.hud-screen .hud-hints { max-width: min(30rem, 65vw); }
+
+.hud-screen .ammo-card { max-width: 100%; }
+.hud-screen .ab-bar { min-width: 2em; grid-column: 1 / -1; width: 100%; }
+.hud-screen.active > .hud-top,
+.hud-screen.active > .hud-bottom { animation: none; }

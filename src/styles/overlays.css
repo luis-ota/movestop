@@ -1,0 +1,215 @@
+/* ---------------- overlays / cards ---------------- */
+.overlay-screen {
+  align-items: center;
+  justify-content: center;
+  background: rgba(16, 18, 15, 0.58);
+  backdrop-filter: blur(7px);
+  -webkit-backdrop-filter: blur(7px);
+}
+.dark-card {
+  width: min(500px, 93vw);
+  background: var(--washi);
+  border: 1px solid var(--line-strong);
+  border-top: 2px solid var(--ink);
+  border-radius: 2px;
+  box-shadow: var(--shadow);
+  padding: clamp(24px, 4vw, 40px);
+  animation: card-in 0.34s var(--ease);
+}
+.dark-card .kicker {
+  font-family: var(--serif);
+  font-style: italic;
+  font-size: 11px;
+  color: var(--ink-mute);
+  margin-bottom: 12px;
+}
+.dark-card h2 {
+  font-family: var(--serif);
+  font-weight: 700;
+  font-size: clamp(40px, 6vw, 60px);
+  line-height: 1.02;
+  letter-spacing: -0.025em;
+  text-transform: none;
+  margin: 0 0 12px;
+}
+.dark-card h2 em {
+  font-style: italic;
+  font-weight: 500;
+  color: var(--vermilion);
+}
+.dark-card p {
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--ink-mute);
+  margin: 0 0 22px;
+}
+.death-card {
+  border-top-color: var(--vermilion);
+}
+.death-card .kicker {
+  color: var(--vermilion);
+}
+.death-card .death-stats {
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  padding: 14px 0;
+  margin-bottom: 20px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.death-stats .ds {
+  font-size: 8px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-mute);
+}
+.death-stats .ds b {
+  display: block;
+  font-family: var(--serif);
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  margin-top: 2px;
+  text-transform: none;
+}
+.death-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.death-actions .row {
+  display: flex;
+  gap: 9px;
+}
+.death-actions .row > * {
+  flex: 1;
+}
+.revive-btn {
+  --bg: transparent;
+  --fg: var(--vermilion);
+  --bd: var(--vermilion);
+}
+.revive-btn:hover {
+  background: var(--vermilion);
+  border-color: var(--vermilion);
+  color: #fffaf1;
+}
+.revive-note {
+  font-size: 8.5px;
+  letter-spacing: 0.06em;
+  color: var(--ink-mute);
+  text-align: center;
+  margin: 1px 0 2px;
+}
+.win-card {
+  border-top-color: var(--gold);
+}
+.win-card .kicker {
+  color: var(--gold);
+}
+.win-card h2 em {
+  color: var(--gold);
+}
+.win-stars {
+  display: flex;
+  gap: 10px;
+  margin: 6px 0 20px;
+}
+.win-stars .star {
+  width: 40px;
+  height: 40px;
+  background: rgba(25, 24, 21, 0.12);
+}
+.win-stars .star.on {
+  background: var(--gold);
+  animation: star-pop 0.5s var(--ease) both;
+}
+.win-stars .star.on:nth-child(2) {
+  animation-delay: 0.12s;
+}
+.win-stars .star.on:nth-child(3) {
+  animation-delay: 0.24s;
+}
+@keyframes star-pop {
+  0% {
+    transform: scale(0.4) rotate(-16deg);
+  }
+  70% {
+    transform: scale(1.12) rotate(2deg);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.win-rewards {
+  display: flex;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 20px;
+}
+.win-rewards > div {
+  flex: 1;
+  padding: 11px 12px;
+  border-right: 1px solid var(--line);
+}
+.win-rewards > div:last-child {
+  border-right: 0;
+}
+.win-rewards .k {
+  display: block;
+  font-size: 7.5px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-mute);
+  margin-bottom: 3px;
+}
+.win-rewards .v {
+  font-family: var(--serif);
+  font-weight: 700;
+  font-size: 21px;
+  line-height: 1;
+  color: var(--ink);
+}
+.win-rewards .v.gold {
+  color: var(--gold);
+}
+.win-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.win-actions .row {
+  display: flex;
+  gap: 9px;
+}
+.win-actions .row > * {
+  flex: 1;
+}
+.unlock-note {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 9.5px;
+  letter-spacing: 0.02em;
+  color: var(--ink-soft);
+  background: transparent;
+  border-left: 2px solid var(--moss);
+  padding: 5px 0 5px 11px;
+  margin-bottom: 16px;
+}
+.pause-card .pause-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.pause-card .row {
+  display: flex;
+  gap: 9px;
+}
+.pause-card .row > * {
+  flex: 1;
+}
+

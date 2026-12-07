@@ -1829,3 +1829,65 @@
     scroll-behavior: auto !important;
   }
 }
+
+
+/* Online duel forfeit & HUD overrides (moved from style.css for lazy-loading) */
+
+/* leave / forfeit button inside the online HUD (two-step, no native dialog) */
+.online-forfeit {
+  position: fixed;
+  top: calc(104px + env(safe-area-inset-top));
+  right: calc(12px + env(safe-area-inset-right));
+  z-index: 8;
+  pointer-events: auto;
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid rgba(234, 217, 189, 0.28);
+  /* denser fill instead of a backdrop blur, which would be redone every frame
+     over the live duel */
+  background: rgba(23, 35, 32, 0.8);
+  color: #dfd1b9;
+  font-family: var(--sans);
+  font-size: 8px;
+  letter-spacing: 0.08em;
+  text-transform: none;
+  transition: background 0.2s, border-color 0.2s, color 0.2s;
+}
+.online-forfeit:hover { background: rgba(23, 35, 32, 0.9); border-color: rgba(234, 217, 189, 0.5); }
+.online-forfeit.is-armed {
+  background: rgba(178, 58, 42, 0.82);
+  border-color: rgba(255, 220, 200, 0.6);
+  color: #fff2df;
+}
+@media (max-width: 760px) {
+  .online-forfeit {
+    top: calc(92px + env(safe-area-inset-top));
+    right: calc(10px + env(safe-area-inset-right));
+    min-height: 26px;
+    font-size: 7.5px;
+    padding: 0 8px;
+  }
+}
+
+.online-hud .online-score-side,
+.online-hud .online-hud-state,
+.online-hud .online-hud-label,
+.online-hud .online-ammo-value small,
+.online-hud .online-focus-head,
+.online-hud .online-focus-max,
+.online-hud .online-ping,
+.online-hud .online-ping [data-ping-note],
+.online-hud .online-world,
+.online-hud .online-world-label,
+.online-hud .online-hud-hints,
+.online-hud .online-key,
+.online-hud .online-hud-touch,
+.online-hud .online-world b,
+.online-hud .online-focus-head b,
+.online-hud .online-forfeit { font-size: 0.75rem; }
+.online-hud .online-forfeit:focus-visible {
+  outline: 2px solid #fff7e6;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px #172320, 0 0 0 6px #172320;
+}
+.online-hud .online-forfeit { min-height: 44px; min-width: 44px; }
