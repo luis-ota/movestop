@@ -11,7 +11,7 @@
  * to the bundled Chromium. Set E2E_HEADED=1 to watch it run.
  */
 import { createServer, type ViteDevServer } from 'vite';
-import { chromium, type Browser, type BrowserContextOptions, type Page } from 'playwright';
+import { chromium, firefox, type Browser, type BrowserContextOptions, type Page } from 'playwright';
 
 export interface Check {
   name: string;
@@ -33,10 +33,14 @@ export type Scenario = (ctx: E2EContext) => Promise<void>;
  */
 async function launchBrowser(): Promise<Browser> {
   const headless = process.env.E2E_HEADED !== '1';
+  // E2E_ARGS: extra browser flags, e.g. --disable-gpu to reproduce a machine without hardware acceleration
+  const args = process.env.E2E_ARGS?.split(' ').filter(Boolean) ?? [];
+  // PW_BROWSER=firefox: Playwright's Firefox instead of Chrome
+  if (process.env.PW_BROWSER === 'firefox') return firefox.launch({ headless, args });
   const wanted = process.env.PW_CHANNEL?.trim() || 'chrome';
   const channel = wanted === 'bundled' ? undefined : wanted;
   try {
-    return await chromium.launch({ channel, headless });
+    return await chromium.launch({ channel, headless, args });
   } catch (error) {
     if (channel === 'chrome' && !process.env.PW_CHANNEL) {
       console.warn('Google Chrome não encontrado; usando o Chromium do Playwright.');
