@@ -441,6 +441,14 @@ export class Game {
     const skinChanged = loadout.skin.id !== this.loadout.skin.id;
     this.loadout = loadout;
     this.difficulty = getDifficulty(loadout.difficulty);
+    if (this.level) {
+      this.playerStats = computePlayerStats({
+        skin: loadout.skin,
+        upgrades: loadout.upgrades,
+        difficulty: loadout.difficulty,
+        levelAmmo: this.level.ammo,
+      });
+    }
     if (themeChanged) {
       applyTheme(this, loadout.theme, this.currentBiomeId);
       if (this.mode === 'menu') this.menuDirty = true;

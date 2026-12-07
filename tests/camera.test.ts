@@ -136,4 +136,29 @@ describe('camera system', () => {
     expect(g.camera.position.y).toBe(5);
     expect(g.camera.position.z).toBe(5);
   });
+
+  test('updateCamera and updateDuelCamera avoid -0 shakeOffset when shake is zero or reduceMotion is enabled', () => {
+    const origRandom = Math.random;
+    Math.random = () => 0.1;
+    try {
+      const camGame = createCameraHarness({ camSnap: true, shake: 0 });
+      updateCamera(camGame, 0.016);
+      expect(Object.is(camGame.shakeOffset.x, 0)).toBe(true);
+      expect(Object.is(camGame.shakeOffset.y, 0)).toBe(true);
+      expect(Object.is(camGame.shakeOffset.z, 0)).toBe(true);
+
+      const duelGame = createCameraHarness({
+        camSnap: true,
+        shake: 0.8,
+        duelRemote: { x: 3, z: -2 },
+      });
+      Object.defineProperty(duelGame, 'reduceMotion', { value: true, configurable: true });
+      updateDuelCamera(duelGame, 0.016);
+      expect(Object.is(duelGame.shakeOffset.x, 0)).toBe(true);
+      expect(Object.is(duelGame.shakeOffset.y, 0)).toBe(true);
+      expect(Object.is(duelGame.shakeOffset.z, 0)).toBe(true);
+    } finally {
+      Math.random = origRandom;
+    }
+  });
 });

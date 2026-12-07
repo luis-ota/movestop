@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { DIFFICULTIES } from '../src/game/difficulty';
-import { BASE_PLAYER_STATS, computePlayerStats } from '../src/game/player-stats';
+import { Game } from '../src/game/game';
+import { BASE_PLAYER_STATS, computePlayerStats, resolvePlayerStats } from '../src/game/player-stats';
 
 const baseSkin = {
   id: 'skin-ronin',
@@ -109,5 +110,85 @@ describe('computePlayerStats', () => {
     expect(stats.dashCooldown).toBeCloseTo(1.5 * 0.6 * 0.65);
     expect(stats.parryCooldown).toBeCloseTo(1.8 * 0.6);
     expect(stats.specialReach).toBe(BASE_PLAYER_STATS.kitsuneSpecialReach);
+  });
+});
+
+describe('resolvePlayerStats', () => {
+  test('returns cached g.playerStats when present', () => {
+    const cached = computePlayerStats({
+      skin: baseSkin,
+      upgrades: [],
+      difficulty: 'normal',
+      levelAmmo: 5,
+    });
+    const g = { playerStats: cached } as unknown as Game;
+    expect(resolvePlayerStats(g)).toBe(cached);
+  });
+
+  test('computes stats from loadout and level when g.playerStats is null', () => {
+    const g = {
+      playerStats: null,
+      loadout: {
+        skin: { id: 'skin-kitsune', extraHp: 1, parryMult: 1.35, dashMult: 0.6 },
+        upgrades: ['up-hayai'],
+        difficulty: 'hard',
+      },
+      difficulty: DIFFICULTIES.hard,
+      level: { ammo: 4 },
+    } as unknown as Game;
+
+    const stats = resolvePlayerStats(g);
+    expect(stats.specialReach).toBe(BASE_PLAYER_STATS.kitsuneSpecialReach);
+    expect(stats.dashCooldown).toBeCloseTo(1.5 * 0.6 * 0.65);
+    expect(stats.parryWindow).toBe(DIFFICULTIES.hard.parryWindow);
+    expect(stats.startingAmmo).toBe(4);
+  });
+
+  test('falls back to baseline defaults on minimal test doubles', () => {
+    const g = { playerStats: null } as unknown as Game;
+    const stats = resolvePlayerStats(g);
+    expect(stats.maxAmmo).toBe(BASE_PLAYER_STATS.maxAmmo);
+    expect(stats.specialReach).toBe(BASE_PLAYER_STATS.specialReach);
+    expect(stats.parryWindow).toBe(DIFFICULTIES.normal.parryWindow);
+  });
+
+  test('Game.setLoadout recomputes playerStats when a level is active', () => {
+    const initialLoadout = {
+      skin: baseSkin,
+      theme: { id: 'theme-sakura' },
+      trail: { id: 'trail-default', color: 0xffffff },
+      upgrades: [],
+      difficulty: 'normal' as const,
+    };
+    const nextLoadout = {
+      ...initialLoadout,
+      skin: { id: 'skin-kitsune', extraHp: 1, parryMult: 1.35, dashMult: 0.6 },
+      upgrades: ['up-ukaeshi'],
+      difficulty: 'impossible' as const,
+    };
+    const gameDouble = Object.create(Game.prototype) as Game & Record<string, unknown>;
+    Object.assign(gameDouble, {
+      wake() {},
+      loadout: initialLoadout,
+      difficulty: DIFFICULTIES.normal,
+      mode: 'game',
+      player: null,
+      menuDirty: false,
+      level: { ammo: 6 },
+      playerStats: computePlayerStats({
+        skin: initialLoadout.skin,
+        upgrades: initialLoadout.upgrades,
+        difficulty: initialLoadout.difficulty,
+        levelAmmo: 6,
+      }),
+    });
+
+    Game.prototype.setLoadout.call(gameDouble, nextLoadout as unknown as Game['loadout']);
+
+    expect(gameDouble.playerStats).not.toBeNull();
+    expect(gameDouble.playerStats?.parryWindow).toBe(DIFFICULTIES.impossible.parryWindow);
+    expect(gameDouble.playerStats?.bulletParryWindow).toBe(DIFFICULTIES.impossible.bulletParryWindow);
+    expect(gameDouble.playerStats?.hitInvuln).toBe(DIFFICULTIES.impossible.invulnTime);
+    expect(gameDouble.playerStats?.specialReach).toBe(BASE_PLAYER_STATS.kitsuneSpecialReach);
   });
 });
