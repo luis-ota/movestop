@@ -19,7 +19,7 @@ export class EnemyAvatar {
   readonly group = new THREE.Group();
   private bodyMat: THREE.MeshStandardMaterial;
   private darkMat: THREE.MeshStandardMaterial;
-  private pandaDarkMat: THREE.MeshStandardMaterial | null = null;
+  private readonly isPanda: boolean;
   private eyeMat: THREE.MeshStandardMaterial;
   private eyeL!: THREE.Mesh;
   private eyeR!: THREE.Mesh;
@@ -38,8 +38,9 @@ export class EnemyAvatar {
 
   constructor(accent: number, body: number, scale: number, type: string) {
     this.still = type === 'statue';
+    this.isPanda = type === 'gunner' || type === 'shield';
     this.phase = Math.random() * Math.PI * 2;
-    const isPanda = type === 'gunner' || type === 'shield';
+    const isPanda = this.isPanda;
     const tex = safeMatTextures();
     this.bodyMat = new THREE.MeshStandardMaterial({
       color: isPanda ? 0xf2efe9 : body,
@@ -50,9 +51,10 @@ export class EnemyAvatar {
       metalness: isPanda ? 0.04 : this.still ? 0 : 0.14,
     });
     this.darkMat = new THREE.MeshStandardMaterial({
-      color: 0x261f24,
+      color: isPanda ? 0x1a1a1f : 0x261f24,
       map: tex?.kimono ?? null,
       roughness: 0.72,
+      metalness: isPanda ? 0.06 : 0,
     });
     this.eyeMat = new THREE.MeshStandardMaterial({
       color: 0xfff0d8,
@@ -216,13 +218,7 @@ export class EnemyAvatar {
     gunMat: THREE.MeshStandardMaterial,
     accentMat: THREE.MeshStandardMaterial,
   ): void {
-    const blackMat = new THREE.MeshStandardMaterial({
-      color: 0x1a1a1f,
-      map: tex?.kimono ?? null,
-      roughness: 0.72,
-      metalness: 0.06,
-    });
-    this.pandaDarkMat = blackMat;
+    const blackMat = this.darkMat;
 
     const lacquerRedMat = new THREE.MeshStandardMaterial({
       color: 0xb82925,
@@ -249,7 +245,7 @@ export class EnemyAvatar {
     // Off-white belly/mid-torso, black shoulder/chest band, and small round tail
     const torso = part(cylGeo(0.245, 0.22, 0.44, 10), this.bodyMat, 0, 0.47, 0);
     torso.scale.set(1.08, 1, 0.8);
-    const chestBand = part(cylGeo(0.252, 0.26, 0.16, 10), blackMat, 0, 0.61, 0);
+    const chestBand = part(cylGeo(0.252, 0.26, 0.17, 10), blackMat, 0, 0.618, 0);
     chestBand.scale.set(1.09, 1, 0.82);
     const tail = part(sphereGeo(0.062, 8, 6), blackMat, 0, 0.3, -0.2);
 
@@ -271,9 +267,9 @@ export class EnemyAvatar {
     earL.scale.set(1.05, 1.0, 0.62);
     const earR = part(sphereGeo(0.07, 10, 8), blackMat, 0.148, 1.025, 0, 0, 0, -0.32);
     earR.scale.set(1.05, 1.0, 0.62);
-    const patchL = part(sphereGeo(0.064, 10, 8), blackMat, -0.074, 0.895, 0.152, 0, -0.22, 0.28);
+    const patchL = part(sphereGeo(0.064, 10, 8), blackMat, -0.074, 0.895, 0.162, 0, -0.22, 0.28);
     patchL.scale.set(0.86, 1.18, 0.34);
-    const patchR = part(sphereGeo(0.064, 10, 8), blackMat, 0.074, 0.895, 0.152, 0, 0.22, -0.28);
+    const patchR = part(sphereGeo(0.064, 10, 8), blackMat, 0.074, 0.895, 0.162, 0, 0.22, -0.28);
     patchR.scale.set(0.86, 1.18, 0.34);
 
     this.eyeL = voxel(0.052, 0.055, 0.03, this.eyeMat, -0.072, 0.898, 0.178);
@@ -335,8 +331,8 @@ export class EnemyAvatar {
       const crest = part(octGeo(0.052), goldMat, 0, 1.08, 0.24);
       const sodeL = part(cylGeo(0.105, 0.145, 0.18, 6), lacquerRedMat, -0.305, 0.65, 0, 0, 0, 0.42);
       const sodeR = part(cylGeo(0.105, 0.145, 0.18, 6), lacquerRedMat, 0.305, 0.65, 0, 0, 0, -0.42);
-      const sodeTrimL = part(torusGeo(0.125, 0.016, 6, 6), goldMat, -0.32, 0.59, 0, Math.PI / 2, 0, 0.42);
-      const sodeTrimR = part(torusGeo(0.125, 0.016, 6, 6), goldMat, 0.32, 0.59, 0, Math.PI / 2, 0, -0.42);
+      const sodeTrimL = part(torusGeo(0.125, 0.016, 6, 6), goldMat, -0.28, 0.59, 0, Math.PI / 2, 0, 0.42);
+      const sodeTrimR = part(torusGeo(0.125, 0.016, 6, 6), goldMat, 0.28, 0.59, 0, Math.PI / 2, 0, -0.42);
       const plate = voxel(0.82, 0.9, 0.07, blackMat, 0, 0.55, 0.36);
       const boss = part(octGeo(0.12), accentMat, 0, 0.56, 0.41, 0, 0, 0, false);
       const rimTop = voxel(0.86, 0.06, 0.09, accentMat, 0, 0.98, 0.36);
@@ -391,9 +387,9 @@ export class EnemyAvatar {
     this.flashValue = Math.max(0, this.flashValue - dt * 5);
     this.bodyMat.emissive.setRGB(this.flashValue * 0.9, this.flashValue * 0.55, this.flashValue * 0.2);
     this.bodyMat.emissiveIntensity = this.flashValue * 1.8;
-    if (this.pandaDarkMat) {
-      this.pandaDarkMat.emissive.setRGB(this.flashValue * 0.9, this.flashValue * 0.55, this.flashValue * 0.2);
-      this.pandaDarkMat.emissiveIntensity = this.flashValue * 1.4;
+    if (this.isPanda) {
+      this.darkMat.emissive.setRGB(this.flashValue * 0.9, this.flashValue * 0.55, this.flashValue * 0.2);
+      this.darkMat.emissiveIntensity = this.flashValue * 1.4;
     }
   }
 }
