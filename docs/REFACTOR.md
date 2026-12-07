@@ -18,7 +18,7 @@ Mapa da divisão feita nas issues #24 (`game.ts`), #23 (`ui.ts`) e #22 (CSS), e 
   - Importam `Game` **só como tipo** (`import type`). Não há import de valor de `game.ts`, então não existe ciclo em tempo de execução.
   - Um sistema chama outro diretamente: por exemplo, `killEnemy(g, e)` de `enemies.ts`.
 - **`game-types.ts`** tem os tipos das entidades (`Enemy`, `Bullet`, `Boss`, `RoninState`, …), as constantes de ajuste da cena (`CAMERA_RIG`, `PLAYER_RADIUS`, `ENEMY_TURN_RATE`, …) e helpers pequenos (`clamp`, `damp`, `angleLerp`). `game.ts` reexporta os tipos públicos (`HudState`, `Loadout`, `GameResult`, …), então quem importava de `game.ts` continua igual.
-- **Regras puras** continuam onde já estavam, com testes unitários próprios: `ronin.ts`, `clockmaker.ts`, `timeflow.ts`, `spawn.ts`, `movement.ts`, `navigation.ts`, `dodge.ts`, `difficulty.ts`. A divisão é esta:
+- **Regras puras e stats derivados** continuam em módulos próprios, com testes unitários: `ronin.ts`, `clockmaker.ts`, `timeflow.ts`, `spawn.ts`, `movement.ts`, `navigation.ts`, `dodge.ts`, `difficulty.ts` e `player-stats.ts` (`PlayerStats` / `computePlayerStats`). A divisão é esta:
   - um sistema **aplica** a regra na cena;
   - a regra em si fica no módulo puro.
 
@@ -56,7 +56,7 @@ Assim, os testes unitários que montam um `Game` mínimo (`Object.create(Game.pr
 Para observar algo novo num E2E, adicione um `g.trace?.('evento')` no ponto certo, em vez de trocar uma função.
 
 ### Testes
-- **Unitários:** importe a função do sistema e chame com o jogo de teste, por exemplo `updateBoss(game, 0, dt)` em `tests/clockmaker-game.test.ts`.
+- **Unitários:** importe a função do sistema e chame com o jogo de teste, por exemplo `updateBoss(game, 0, dt)` em `tests/clockmaker-game.test.ts`, além dos testes dedicados em `tests/camera.test.ts`, `tests/waves.test.ts` e `tests/player-stats.test.ts`.
 - **E2E (no navegador):** `(window as any).__MOVESTOP__.systems.bossBar(game)`.
 
 ### Visibilidade
@@ -128,7 +128,6 @@ Para unir, é preciso decidir a ordem caso a caso e conferir com a comparação 
   - os que valem rever: `text-transform` no HUD (linha ~3100) e `body.touch .hud-bottom { animation }`.
 - **CSS por tela:** dividir `style.css` em arquivos importados pelos módulos de `src/ui/screens`. O Vite concatena na ordem dos imports, e isso muda a cascata, então cada passo precisa da comparação de estilos computados.
 - **Carregar sob demanda:** `online.css` (42 kB) e o CSS do tutorial (18 kB) entram no primeiro acesso. Carregar o duelo online com `import()` dinâmico tira os dois do pacote inicial.
-- **`PlayerStats`:** juntar munição, recargas e janelas do jogador num valor derivado (base + dificuldade + melhorias). É o próximo passo do `game.ts` e um pré-requisito do modo Sobrevivência (`docs/research/survival-and-stopped-time.md`).
 
 ## Como continuar sem regredir
 1. Comportamento novo vai no sistema certo. O `Game` só ganha estado compartilhado ou API pública.

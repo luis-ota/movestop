@@ -65,11 +65,10 @@ import {
   carriedFocus,
   enemyHpFor,
   getDifficulty,
-  playerMaxHpFor,
-  startingAmmoFor,
   type Difficulty,
   type DifficultyDef,
 } from './difficulty';
+import { computePlayerStats, type PlayerStats } from './player-stats';
 import {
   analogMoveVector,
   BULLET_PARRY_HALF_ARC,
@@ -188,6 +187,7 @@ export class Game {
   level: LevelDef | null = null;
   levelIndex = 0;
   player: PlayerState | null = null;
+  playerStats: PlayerStats | null = null;
   enemies: Enemy[] = [];
   bullets: Bullet[] = [];
   coins: Coin[] = [];
@@ -606,19 +606,18 @@ export class Game {
     buildArena(this, level);
 
     const skin = this.loadout.skin;
-    const upgrades = new Set(this.loadout.upgrades);
-    const maxHp = playerMaxHpFor(
-      1 + (skin.extraHp ?? 0) + (upgrades.has('up-kabuto') ? 1 : 0),
-      this.loadout.difficulty,
-    );
-    // the powder upgrade adds to a loaded level; an unarmed level stays unarmed
-    const ammo = startingAmmoFor(
-      level.ammo > 0 ? level.ammo + (upgrades.has('up-polvora') ? 2 : 0) : 0,
-      this.loadout.difficulty,
-    );
-    const parryRadius = 1.9 * (skin.parryMult ?? 1) * (upgrades.has('up-ukaeshi') ? 1.2 : 1);
-    const dashMax = 1.5 * (skin.dashMult ?? 1) * (upgrades.has('up-hayai') ? 0.65 : 1);
-    const parryMax = 1.8 * (upgrades.has('up-ukaeshi') ? 0.6 : 1);
+    const stats = computePlayerStats({
+      skin,
+      upgrades: this.loadout.upgrades,
+      difficulty: this.loadout.difficulty,
+      levelAmmo: level.ammo,
+    });
+    this.playerStats = stats;
+    const maxHp = stats.maxHp;
+    const ammo = stats.startingAmmo;
+    const parryRadius = stats.parryRadius;
+    const dashMax = stats.dashCooldown;
+    const parryMax = stats.parryCooldown;
 
     const spawn = findPlayerSpawn(this, level);
     const avatar = new PlayerAvatar(skin);
