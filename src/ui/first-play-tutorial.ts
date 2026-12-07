@@ -1,3 +1,4 @@
+import './first-play-tutorial.css';
 import {
   createTutorialSteps,
   chooseTutorialDevice,

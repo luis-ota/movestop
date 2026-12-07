@@ -1,0 +1,416 @@
+/* ============================================================
+   Touch controls: two thumbs, clear corners, nothing in the middle
+   ============================================================ */
+.touch-ui { display: none; }
+body.touch.playing .touch-ui { display: block; }
+body.touch.playing .hud-hints,
+body.touch.playing .radar { display: none; }
+
+.touch-stick {
+  position: fixed;
+  left: calc(16px + env(safe-area-inset-left));
+  bottom: calc(18px + env(safe-area-inset-bottom));
+  width: 124px;
+  height: 124px;
+  pointer-events: auto;
+  z-index: 12;
+  touch-action: none;
+  opacity: 0.62;
+  transition: opacity 0.2s var(--ease);
+}
+.touch-stick.active { opacity: 1; }
+.stick-base {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(243, 239, 228, 0.26);
+  background:
+    radial-gradient(circle at 50% 46%, rgba(243, 239, 228, 0.06), transparent 60%),
+    rgba(11, 18, 17, 0.48);
+  box-shadow: inset 0 0 0 1px rgba(10, 14, 12, 0.2);
+  /* no backdrop blur over the live game (re-blurred every frame, hard on phone
+     GPUs); a slightly denser fill keeps the control readable instead */
+}
+.stick-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 46px;
+  height: 46px;
+  margin: -23px;
+  border-radius: 50%;
+  background: rgba(243, 239, 228, 0.82);
+  box-shadow: 0 4px 12px rgba(10, 14, 12, 0.3);
+  transition: transform 0.05s linear;
+}
+.stick-label {
+  position: absolute;
+  left: 50%;
+  bottom: -13px;
+  transform: translateX(-50%);
+  font-family: var(--sans);
+  font-size: 7px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: rgba(243, 239, 228, 0.6);
+  white-space: nowrap;
+}
+
+.touch-aim {
+  position: fixed;
+  top: 94px;
+  right: 0;
+  bottom: 0;
+  width: 58%;
+  pointer-events: auto;
+  z-index: 11;
+  touch-action: none;
+}
+.aim-stick {
+  position: fixed;
+  width: 66px;
+  height: 66px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  border: 1px solid rgba(243, 239, 228, 0.26);
+  background: rgba(11, 18, 17, 0.38);
+  display: none;
+  pointer-events: none;
+}
+.touch-aim.aiming .aim-stick { display: block; }
+.aim-stick i {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 30px;
+  height: 30px;
+  margin: -15px;
+  border-radius: 50%;
+  background: rgba(243, 239, 228, 0.8);
+  box-shadow: 0 3px 10px rgba(10, 14, 12, 0.32);
+}
+.aim-hint {
+  position: fixed;
+  right: 20px;
+  top: 46%;
+  font-family: var(--sans);
+  font-size: 8.5px;
+  letter-spacing: 0.08em;
+  color: rgba(243, 239, 228, 0.52);
+  opacity: 0.72;
+  text-align: right;
+  max-width: 130px;
+  line-height: 1.6;
+  text-shadow: 0 1px 2px rgba(10, 14, 12, 0.5);
+  pointer-events: none;
+  transition: opacity 0.4s;
+}
+.touch-aim.used .aim-hint { opacity: 0; }
+
+.touch-actions {
+  position: fixed;
+  right: calc(14px + env(safe-area-inset-right));
+  bottom: calc(18px + env(safe-area-inset-bottom));
+  width: 154px;
+  height: 154px;
+  pointer-events: none;
+  z-index: 13;
+}
+.touch-btn {
+  position: absolute;
+  pointer-events: auto;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid rgba(243, 239, 228, 0.26);
+  background: rgba(13, 20, 18, 0.52);
+  color: rgba(243, 239, 228, 0.86);
+  font-family: var(--sans);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  touch-action: none;
+  user-select: none;
+  transition: transform 0.1s var(--ease), background 0.15s, border-color 0.15s, opacity 0.15s; -webkit-tap-highlight-color: transparent;
+}
+.touch-btn.pressed { transform: scale(0.92); background: rgba(243, 239, 228, 0.2); }
+.t-slash {
+  right: 0;
+  bottom: 0;
+  width: 68px;
+  height: 68px;
+  font-size: 11px;
+  border-color: rgba(244, 152, 126, 0.5);
+}
+.t-parry {
+  right: 76px;
+  bottom: 0;
+  width: 56px;
+  height: 56px;
+}
+.t-dash {
+  right: 0;
+  bottom: 76px;
+  width: 54px;
+  height: 54px;
+}
+.t-iai {
+  right: 72px;
+  bottom: 70px;
+  width: 54px;
+  height: 54px;
+  font-family: var(--serif);
+  font-size: 12px;
+  opacity: 0.55;
+}
+.t-iai.ready {
+  opacity: 1;
+  color: #ffe9b0;
+  border-color: rgba(232, 201, 132, 0.8);
+  background: rgba(169, 131, 55, 0.36);
+  box-shadow: 0 0 20px rgba(232, 201, 132, 0.32);
+  animation: touchiaipulse 1.6s ease-in-out infinite;
+}
+.t-fullscreen {
+  right: 2px;
+  bottom: 142px;
+  width: 38px;
+  height: 38px;
+  color: rgba(243, 239, 228, 0.72);
+  background: rgba(13, 20, 18, 0.34);
+}
+.t-fullscreen svg { width: 18px; height: 18px; }
+.t-fullscreen.is-full { color: #ffe9b0; border-color: rgba(232, 201, 132, 0.7); }
+@keyframes touchiaipulse {
+  50% { box-shadow: 0 0 30px rgba(232, 201, 132, 0.55); }
+}
+
+/* compact HUD for touch: corners only */
+@media (pointer: coarse) {
+  .hud-screen { padding: 10px; }
+  .hud-top { gap: 6px; }
+  .hud-left { gap: 4px; }
+  .ammo-card { min-width: 92px; padding: 7px 9px 8px; border-left-width: 1px; }
+  .ammo-label { font-size: 7.5px; }
+  .ammo-value { font-size: 30px; }
+  .ammo-value small { font-size: 7px; }
+  .ammo-pips { max-width: 86px; gap: 2px; }
+  .ammo-pip { width: 7px; height: 2.5px; }
+  .hp-row { gap: 2px; }
+  .hp-cell { width: 9px; height: 3.5px; }
+  .abilities { display: none; }
+  .focus-meter { width: 92px; padding: 4px 6px 5px; }
+  .focus-head { font-size: 6.5px; gap: 3px; }
+  .focus-key { width: 10px; height: 10px; font-size: 5.5px; }
+  .focus-track { height: 2px; }
+  .hud-objective { min-width: 0; padding: 5px 10px 6px; }
+  .hud-objective .obj-label { font-size: 7px; }
+  .hud-objective .obj-main { font-size: 8.5px; }
+  .hud-objective .obj-main b { font-size: 10px; }
+  .hud-right { gap: 3px; }
+  .hud-right .hud-stat { display: none; }
+  .hud-right .icon-btn { width: 32px; height: 32px; }
+  .hud-right .icon-btn svg { width: 15px; height: 15px; }
+  body.touch .hud-top {
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  }
+  .time-meter {
+    position: fixed;
+    left: 50%;
+    top: 72px;
+    bottom: auto;
+    transform: translateX(-50%);
+    width: 132px;
+    padding: 4px 7px 5px;
+    z-index: 7;
+    background: rgba(23, 35, 32, 0.62);
+  }
+  .time-meter .tm-head { font-size: 7px; margin-bottom: 3px; letter-spacing: 0.03em; }
+  .time-meter .tm-state { font-size: 9px; }
+  .tm-bar { height: 2px; }
+  .hud-bottom { justify-content: center; }
+}
+@media (pointer: coarse) and (max-height: 560px), (pointer: coarse) and (orientation: landscape) {
+  .touch-stick {
+    left: calc(12px + env(safe-area-inset-left));
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    width: 104px;
+    height: 104px;
+  }
+  .stick-knob { width: 40px; height: 40px; margin: -20px; }
+  .touch-actions {
+    right: calc(12px + env(safe-area-inset-right));
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    width: 132px;
+    height: 132px;
+  }
+  .t-slash { width: 58px; height: 58px; font-size: 10px; }
+  .t-parry { width: 48px; height: 48px; right: 64px; }
+  .t-dash { width: 46px; height: 46px; bottom: 64px; }
+  .t-iai { width: 46px; height: 46px; right: 60px; bottom: 60px; }
+  .t-fullscreen { width: 34px; height: 34px; right: 0; bottom: 122px; }
+  .t-fullscreen svg { width: 16px; height: 16px; }
+  .time-meter { top: calc(54px + env(safe-area-inset-top)); width: 116px; }
+  .ammo-card { min-width: 82px; padding: 5px 7px 6px; }
+  .ammo-value { font-size: 26px; }
+  .hud-objective { padding: 4px 8px; }
+  .touch-aim { top: calc(54px + env(safe-area-inset-top)); bottom: 108px; width: 56%; }
+  .aim-hint { top: 43%; right: 16px; }
+}
+
+@media (pointer: coarse) and (orientation: landscape) {
+  body.touch .hud-objective { display: none; }
+  body.touch .hud-left { max-width: 58vw; }
+  body.touch .time-meter { top: calc(50px + env(safe-area-inset-top)); }
+  .briefing-card {
+    width: min(760px, 94vw);
+    max-height: calc(100dvh - 20px);
+    padding: 16px 20px;
+  }
+  .briefing-card h2 { font-size: 32px; margin: 8px 0; }
+  .briefing-card .sub { font-size: 11px; margin-bottom: 10px; }
+  .brief-grid { margin-bottom: 10px; }
+  .brief-grid div { padding: 7px 9px; }
+  .brief-char { margin-bottom: 8px; }
+  body.touch .brief-touch { padding: 6px 0 2px; gap: 4px 12px; font-size: 8px; }
+  body.touch .brief-actions { margin-top: 6px; padding-top: 6px; gap: 8px; }
+  body.touch .brief-actions .btn { min-height: 40px; }
+  .brief-hint { margin: 8px 0; font-size: 10px; }
+  .briefing-card .btn.lg { min-height: 40px; }
+}
+
+@media (display-mode: fullscreen) {
+  .t-fullscreen,
+  .brief-fullscreen { display: none; }
+}
+
+@media (pointer: coarse) {
+  .hud-objective {
+    display: flex;
+    flex: 0 1 auto;
+    max-width: 164px;
+  }
+  body.touch .hud-bottom { animation: none; }
+  .time-meter { top: 74px; }
+}
+
+/* The fire control sits to the left of the existing right-thumb cluster. */
+.touch-actions .t-fire {
+  right: 140px;
+  bottom: 0;
+  width: 58px;
+  height: 58px;
+  align-content: center;
+  gap: 2px;
+  border-color: rgba(232, 201, 132, 0.85);
+  background: rgba(77, 57, 29, 0.86);
+  color: #fff7e6;
+}
+.touch-actions .touch-ammo {
+  font-size: 9px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.touch-actions .t-dash.cooling,
+.touch-actions .t-parry.cooling {
+  background: conic-gradient(rgba(232, 201, 132, 0.65) var(--touch-ready), rgba(13, 20, 18, 0.8) 0);
+  color: #fff;
+}
+.touch-actions .t-fire.cooling,
+.touch-actions .t-slash.cooling,
+.touch-actions .cooldown-unknown {
+  background: rgba(13, 20, 18, 0.9);
+  border-color: rgba(243, 239, 228, 0.5);
+}
+.touch-actions .t-slash,
+.touch-actions .t-dash,
+.touch-actions .t-parry { align-content: center; gap: 2px; }
+.touch-actions .touch-cooldown { max-width: 54px; font-size: 8px; font-weight: 600; line-height: 1; }
+.touch-actions .t-fire:focus-visible {
+  outline: 2px solid #fff7e6;
+  outline-offset: 3px;
+}
+.touch-actions .touch-fire-mode {
+  position: absolute;
+  right: 140px;
+  bottom: 72px;
+  min-height: 44px;
+  padding: 0 9px;
+  border: 1px solid rgba(243, 239, 228, 0.5);
+  border-radius: 8px;
+  background: rgba(13, 20, 18, 0.9);
+  color: #fff7e6;
+  font: 600 10px var(--sans);
+  white-space: nowrap;
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+.touch-actions .touch-fire-mode:focus-visible {
+  outline: 2px solid #fff7e6;
+  outline-offset: 3px;
+}
+
+@media (pointer: coarse) {
+  body.touch .hud-top { padding: 0; }
+  body.touch .hud-right .hud-stat { display: block; }
+  body.touch .hud-right { flex-wrap: wrap; justify-content: flex-end; max-width: 220px; }
+  body.touch .hud-objective { display: flex; }
+  body.touch .time-meter {
+    top: auto;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    width: min(180px, 28vw);
+    transform: translateX(-50%);
+  }
+  body.touch .t-fullscreen { width: 44px; height: 44px; bottom: 142px; }
+}
+
+@media (pointer: coarse) and (max-height: 560px), (pointer: coarse) and (orientation: landscape) {
+  body.touch .t-fullscreen { bottom: 122px; }
+}
+
+@media (pointer: coarse) and (orientation: portrait) {
+  body.touch .hud-top { grid-template-columns: minmax(0, 1fr) max-content; }
+  body.touch .hud-center { grid-column: 1 / -1; grid-row: 2; }
+  body.touch .hud-right { grid-column: 2; grid-row: 1; }
+  body.touch .hud-right { max-width: 190px; }
+  body.touch .time-meter { bottom: calc(190px + env(safe-area-inset-bottom)); width: 160px; }
+  body.touch .touch-stick {
+    width: clamp(64px, calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 252px), 124px);
+    height: auto;
+    aspect-ratio: 1;
+  }
+}
+
+.hud-screen .hud-right .icon-btn:focus-visible,
+.touch-ui button:focus-visible {
+  /* Two tones remain visible against both the control and the moving stage. */
+  outline: 2px solid #fff7e6;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px #172320, 0 0 0 6px #172320;
+}
+.touch-ui .touch-btn { background-color: #0d1412e6; color: #fff7e6; }
+.touch-ui .aim-hint {
+  padding: 3px 6px;
+  background: #172320;
+  color: #fff7e6;
+  font-size: 0.75rem;
+  text-shadow: none;
+  opacity: 1;
+}
+.touch-ui .t-iai:not(.ready) { opacity: 1; }
+.touch-ui .t-iai.ready { background-color: #46351a; }
+.touch-ui .touch-btn.pressed { background-color: #34423d; }
+.touch-ui .t-dash.cooling, .touch-ui .t-parry.cooling {
+  background: radial-gradient(circle, #0d1412 60%, transparent 62%),
+    conic-gradient(#e8c984 var(--touch-ready), #0d1412 0);
+}
+
+body.touch .hud-screen .abilities { display: none; }
+body.touch .hud-screen .focus-meter { width: max(92px, 8em); }
+body.touch .hud-screen .focus-key { display: none; }
+body.touch .t-fullscreen { min-width: 44px; min-height: 44px; }
+/* On narrow touch screens the right-side stats can wrap. Keep their controls
+   operable even where the transparent drag-to-aim surface begins. */
+body.touch .hud-top { position: relative; z-index: 12; }
+

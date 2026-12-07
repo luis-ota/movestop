@@ -1,0 +1,600 @@
+/* ---------------- shop ---------------- */
+.shop-screen {
+  background:
+    radial-gradient(900px 480px at 88% -10%, rgba(255, 252, 244, 0.85), transparent 60%),
+    var(--washi);
+}
+.shop-head {
+  align-items: center;
+}
+.shop-balance {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 2px;
+  font-family: var(--serif);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.shop-balance::after {
+  content: 'moedas';
+  font-family: var(--sans);
+  font-size: 8px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-mute);
+}
+.shop-tabs {
+  display: flex;
+  gap: 22px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: clamp(18px, 2.6vh, 26px);
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex-wrap: nowrap;
+}
+.shop-tabs::-webkit-scrollbar {
+  display: none;
+}
+.shop-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 0 11px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  text-transform: none;
+  color: var(--ink-mute);
+  white-space: nowrap;
+  transition: color 0.2s;
+  border: 0;
+  background: none;
+  border-radius: 0;
+}
+.shop-tab:hover {
+  color: var(--ink);
+}
+.shop-tab.active {
+  color: var(--ink);
+}
+.shop-tab.active::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 1.5px;
+  background: var(--ink);
+}
+.shop-tab .tab-dot {
+  display: inline-block;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--line-strong);
+  margin: 0;
+  vertical-align: 1px;
+}
+.shop-tab.active .tab-dot {
+  background: var(--vermilion);
+}
+
+.founder-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 22px;
+  flex-wrap: wrap;
+  border: 1px solid rgba(243, 239, 228, 0.26);
+  border-top: 1px solid var(--gold);
+  background: var(--night);
+  color: var(--washi);
+  padding: clamp(20px, 3vw, 32px);
+  margin-bottom: clamp(18px, 2.8vh, 28px);
+  position: relative;
+  overflow: hidden;
+  border-radius: 2px;
+}
+.founder-banner::after {
+  content: '武';
+  position: absolute;
+  right: 26px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-family: var(--jp);
+  font-size: 170px;
+  line-height: 1;
+  color: rgba(243, 239, 228, 0.055);
+  pointer-events: none;
+}
+.founder-banner .fb-kicker {
+  font-size: 8px;
+  font-weight: 600;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--gold);
+  margin-bottom: 10px;
+}
+.founder-banner h3 {
+  font-family: var(--serif);
+  font-weight: 700;
+  font-size: clamp(24px, 3.1vw, 36px);
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+  text-transform: none;
+  margin: 0 0 9px;
+}
+.founder-banner p {
+  margin: 0;
+  font-size: 11px;
+  color: rgba(243, 239, 228, 0.58);
+  max-width: 50ch;
+  line-height: 1.65;
+}
+.founder-banner .fb-side {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  position: relative;
+  z-index: 1;
+  flex-wrap: wrap;
+}
+.fb-price {
+  font-family: var(--serif);
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--gold);
+}
+.fb-price small {
+  font-family: var(--sans);
+  font-size: 7px;
+  letter-spacing: 0.14em;
+  color: rgba(243, 239, 228, 0.45);
+  display: block;
+  font-weight: 500;
+  margin-top: 3px;
+}
+.founder-banner .btn.gold {
+  --bg: var(--gold);
+  --bd: var(--gold);
+  --fg: #17130b;
+}
+
+.shop-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(228px, 1fr));
+  gap: 16px;
+  max-width: 1240px;
+}
+.shop-card {
+  border: 1px solid var(--line);
+  background: rgba(255, 252, 244, 0.35);
+  border-radius: 2px;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  overflow: hidden;
+  transition: border-color 0.22s, transform 0.22s var(--ease), box-shadow 0.22s, background 0.22s;
+}
+.shop-card:hover {
+  border-color: var(--line-strong);
+  transform: translateY(-2px);
+  box-shadow: var(--soft-shadow);
+  background: rgba(255, 252, 244, 0.6);
+}
+.shop-card.equipped {
+  border-color: rgba(93, 109, 68, 0.6);
+}
+.shop-card .preview {
+  height: 118px;
+  border-bottom: 1px solid var(--line);
+  display: grid;
+  place-items: center;
+  position: relative;
+  overflow: hidden;
+  background: radial-gradient(120% 120% at 30% 10%, rgba(255, 252, 244, 0.9), rgba(225, 216, 197, 0.5));
+}
+.shop-card .tag {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  background: none;
+  color: var(--ink-mute);
+  font-size: 7px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  padding: 0;
+  z-index: 2;
+}
+.shop-card .tag.hot {
+  color: var(--vermilion);
+}
+.shop-card .tag.gold {
+  color: var(--gold);
+}
+.shop-card .info {
+  padding: 13px 14px 14px;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+.shop-card .s-name {
+  font-family: var(--serif);
+  font-weight: 700;
+  font-size: 18px;
+  letter-spacing: 0;
+  text-transform: none;
+  line-height: 1.1;
+  margin: 0 0 6px;
+}
+.shop-card .s-desc {
+  font-size: 10.5px;
+  line-height: 1.6;
+  color: var(--ink-mute);
+  margin: 0 0 13px;
+  flex: 1;
+}
+.shop-card .buy {
+  font-family: var(--sans);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  text-transform: none;
+  border: 1px solid var(--line-strong);
+  border-radius: 2px;
+  background: transparent;
+  color: var(--ink);
+  padding: 9px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: background 0.2s, border-color 0.2s, color 0.2s;
+  width: 100%;
+}
+.shop-card .buy:hover {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--washi);
+}
+.shop-card .buy.equip {
+  background: transparent;
+  color: var(--ink);
+}
+.shop-card .buy.equip:hover {
+  background: var(--ink);
+  color: var(--washi);
+}
+.shop-card .buy.owned {
+  background: transparent;
+  color: var(--moss);
+  border-color: rgba(93, 109, 68, 0.44);
+  cursor: default;
+}
+.shop-card .buy:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.shop-card .buy .coin-glyph {
+  width: 10px;
+  height: 10px;
+}
+.shop-card .buy .coin-glyph::after {
+  inset: 3px;
+}
+
+/* previews */
+.pv-skin {
+  position: relative;
+  width: 64px;
+  height: 72px;
+  transform: scale(1.05);
+}
+.pv-skin i {
+  position: absolute;
+  display: block;
+}
+.pv-head {
+  width: 24px;
+  height: 24px;
+  left: 20px;
+  top: 8px;
+  background: var(--pv-body, #17171b);
+}
+.pv-visor {
+  width: 20px;
+  height: 5px;
+  left: 22px;
+  top: 16px;
+  background: var(--pv-accent, #b23a2a);
+}
+.pv-torso {
+  width: 38px;
+  height: 27px;
+  left: 13px;
+  top: 29px;
+  background: var(--pv-body, #17171b);
+}
+.pv-arm {
+  width: 7px;
+  height: 20px;
+  left: 6px;
+  top: 32px;
+  background: var(--pv-body, #17171b);
+}
+.pv-gun {
+  width: 22px;
+  height: 5px;
+  left: 40px;
+  top: 38px;
+  background: var(--pv-weapon, #2b2b31);
+}
+.pv-leg {
+  width: 12px;
+  height: 15px;
+  top: 55px;
+  background: var(--pv-body, #17171b);
+}
+.pv-leg.l {
+  left: 16px;
+}
+.pv-leg.r {
+  left: 35px;
+}
+.pv-stripe {
+  width: 38px;
+  height: 3px;
+  left: 13px;
+  top: 33px;
+  background: var(--pv-accent, #b23a2a);
+  opacity: 0.9;
+}
+.pv-shadow {
+  width: 48px;
+  height: 6px;
+  left: 8px;
+  top: 70px;
+  background: rgba(25, 24, 21, 0.13);
+  filter: blur(2px);
+}
+.pv-kasa {
+  position: absolute;
+  width: 52px;
+  height: 5px;
+  left: -6px;
+  top: 0;
+  background: #26231f;
+}
+.pv-kasa-top {
+  position: absolute;
+  width: 22px;
+  height: 7px;
+  left: 9px;
+  top: -3px;
+  background: #26231f;
+}
+.pv-theme {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  width: 78px;
+  height: 56px;
+  border: 1px solid var(--line-strong);
+  overflow: hidden;
+}
+.pv-theme i {
+  display: block;
+}
+.pv-trail {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.pv-trail i {
+  display: block;
+  width: 8px;
+  height: 8px;
+  background: var(--pv-trail, #5d6d44);
+  border-radius: 50%;
+  opacity: 0.85;
+}
+.pv-trail i:nth-child(2) {
+  width: 6px;
+  height: 6px;
+  opacity: 0.65;
+}
+.pv-trail i:nth-child(3) {
+  width: 5px;
+  height: 5px;
+  opacity: 0.45;
+}
+.pv-trail i:nth-child(4) {
+  width: 4px;
+  height: 4px;
+  opacity: 0.3;
+}
+.pv-upgrade {
+  width: 48px;
+  height: 48px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line-strong);
+  background: rgba(255, 252, 244, 0.4);
+  border-radius: 50%;
+}
+.pv-upgrade svg {
+  width: 22px;
+  height: 22px;
+  stroke-width: 1.4;
+}
+.pv-coins {
+  position: relative;
+  width: 66px;
+  height: 50px;
+}
+.pv-coins .c {
+  position: absolute;
+  width: 20px;
+  height: 20px;
+  background: var(--gold);
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(25, 24, 21, 0.25);
+}
+.pv-coins .c::after {
+  content: '';
+  position: absolute;
+  inset: 6px;
+  background: var(--washi);
+  border-radius: 0.5px;
+}
+.pv-coins .c:nth-child(1) {
+  left: 4px;
+  top: 18px;
+}
+.pv-coins .c:nth-child(2) {
+  left: 19px;
+  top: 11px;
+}
+.pv-coins .c:nth-child(3) {
+  left: 34px;
+  top: 4px;
+}
+.pv-coins .c:nth-child(4) {
+  left: 37px;
+  top: 22px;
+}
+.pv-coins .c:nth-child(5) {
+  left: 19px;
+  top: 28px;
+}
+.pv-founder {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pv-founder .crown {
+  width: 30px;
+  height: 24px;
+  background: var(--gold);
+  clip-path: polygon(0 100%, 0 20%, 25% 48%, 50% 0, 75% 48%, 100% 20%, 100% 100%);
+}
+.perk-line {
+  font-family: var(--serif);
+  font-style: italic;
+  font-size: 10.5px;
+  line-height: 1.45;
+  margin: 0 0 8px;
+  color: var(--vermilion-deep);
+}
+.perk-line b {
+  font-family: var(--sans);
+  font-style: normal;
+  font-size: 7.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+.shop-card .bonus {
+  display: inline-block;
+  background: none;
+  color: var(--gold);
+  font-family: var(--sans);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  padding: 0;
+  margin-left: 3px;
+  vertical-align: 2px;
+}
+.pack-card .preview {
+  height: 132px;
+}
+.pack-amount {
+  position: absolute;
+  right: 12px;
+  bottom: 9px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--serif);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+  background: none;
+  padding: 0;
+}
+.pack-amount .coin-glyph {
+  width: 11px;
+  height: 11px;
+}
+.pack-amount .coin-glyph::after {
+  inset: 3px;
+}
+.shop-card.best {
+  border-color: rgba(169, 131, 55, 0.5);
+  border-top: 2px solid var(--gold);
+}
+.shop-note {
+  margin-top: 24px;
+  font-size: 9px;
+  line-height: 1.8;
+  letter-spacing: 0.02em;
+  color: var(--ink-mute);
+  max-width: 78ch;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.shop-note b {
+  color: var(--ink-soft);
+  font-weight: 600;
+}
+
+
+/* real 3D ronin renders in the roster and shop */
+.pv-skin-shot {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+}
+.pv-skin-shot::before {
+  content: '';
+  position: absolute;
+  width: 130px;
+  height: 130px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 248, 230, 0.6), transparent 68%);
+  filter: blur(5px);
+}
+.pv-skin-shot img {
+  position: relative;
+  width: 148px;
+  height: 148px;
+  object-fit: contain;
+  filter: drop-shadow(0 14px 18px rgba(25, 24, 21, 0.22));
+  user-select: none;
+  pointer-events: none;
+}
+.modal-preview .pv-skin-shot img {
+  width: 190px;
+  height: 190px;
+}
+.shop-card .preview .pv-skin-shot::before {
+  background: radial-gradient(circle, rgba(255, 250, 238, 0.8), transparent 72%);
+}
+
+
+.skin-card .preview { height: 174px; }
+.skin-card .pv-skin-shot img { width: 196px; height: 196px; }
+.shop-name-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.shop-name-row .s-name { margin: 0; }
+

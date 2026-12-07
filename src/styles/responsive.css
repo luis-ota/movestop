@@ -1,0 +1,129 @@
+/* ---------------- responsive ---------------- */
+@media (max-width: 900px) {
+  .levels-grid {
+    grid-template-columns: 1fr;
+  }
+  .level-card {
+    min-height: 0;
+  }
+  .level-card .num {
+    font-size: 52px;
+  }
+  .menu-hero {
+    margin-top: 8vh;
+  }
+  .hud-objective {
+    display: none;
+  }
+  .menu-footer .controls-mini {
+    display: none;
+  }
+  .win-rewards {
+    flex-wrap: wrap;
+  }
+  .win-rewards > div {
+    min-width: 100px;
+  }
+}
+@media (max-width: 620px) {
+  .topbar .version-chip {
+    display: none;
+  }
+  .shop-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .shop-card .preview {
+    height: 92px;
+  }
+  .shop-card .s-name {
+    font-size: 14px;
+  }
+  .shop-card .s-desc {
+    display: none;
+  }
+  .founder-banner {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .brief-grid .v {
+    font-size: 15px;
+  }
+  .difficulty-head {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .difficulty-head em {
+    text-align: left;
+    font-size: 10px;
+  }
+  .difficulty-btn {
+    min-height: 40px;
+    padding: 6px;
+  }
+  .difficulty-btn b {
+    font-size: 12px;
+  }
+  .difficulty-btn span {
+    font-size: 7px;
+  }
+  .brief-controls {
+    display: none;
+  }
+  .hud-hints {
+    display: none;
+  }
+  .ammo-value {
+    font-size: 32px;
+  }
+  .hud-stat {
+    min-width: 48px;
+    padding: 5px 7px;
+  }
+  .hud-stat .v {
+    font-size: 12px;
+  }
+  .abilities {
+    width: 112px;
+  }
+  .char-card .preview {
+    height: 126px;
+  }
+  .char-preview .pv-skin {
+    transform: scale(1.3);
+  }
+  .next-line {
+    font-size: 9px;
+  }
+  .perk-tag {
+    display: none;
+  }
+  .death-actions .row {
+    flex-direction: column;
+  }
+  .page-head {
+    align-items: flex-start;
+  }
+}
+
+@media (max-width: 680px) {
+  .hud-center .hud-objective { display: flex; max-width: 100%; }
+  body:not(.touch) .hud-hints { display: flex; }
+}
+@media (max-width: 440px) {
+  .hud-top { grid-template-columns: minmax(0, 1fr) max-content; }
+  .hud-center { grid-column: 1 / -1; grid-row: 2; }
+  .hud-right { grid-column: 2; grid-row: 1; flex-wrap: wrap; justify-content: flex-end; max-width: 190px; }
+}
+
+@media (max-height: 440px) {
+  .hud-screen .radar { width: 64px; height: 64px; flex: none; }
+  body:not(.touch) .hud-bottom {
+    position: absolute;
+    inset: auto max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  }
+  .hud-screen .hud-tools { flex-direction: row; }
+  .hud-screen .hud-hints { gap: 3px 6px; }
+  .hud-screen .hud-left { gap: 4px; }
+}

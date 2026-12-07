@@ -1,0 +1,97 @@
+/* ============================================================
+   MOVESTOP — sumi-e editorial UI
+   Type: Shippori Mincho (display) + Manrope (UI)
+   Palette: washi, sumi ink, vermilion seal, moss
+   ============================================================ */
+
+@font-face {
+  font-family: 'Shippori Mincho';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('/fonts/shippori-mincho-500.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Shippori Mincho';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/shippori-mincho-700.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Shippori Mincho';
+  font-style: normal;
+  font-weight: 800;
+  font-display: swap;
+  src: url('/fonts/shippori-mincho-800.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Manrope';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/manrope-400.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Manrope';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('/fonts/manrope-500.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Manrope';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/fonts/manrope-600.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Manrope';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/manrope-700.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Noto Serif JP';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/noto-serif-jp-banner.woff2') format('woff2');
+}
+
+:root {
+  --washi: #f3efe4;
+  --washi-hi: #fbf7ec;
+  --washi-soft: #eae3d3;
+  --washi-deep: #e1d8c5;
+  --ink: #191815;
+  --ink-soft: #403d35;
+  --ink-mute: #777162;
+  --vermilion: #b23a2a;
+  --vermilion-deep: #8a281d;
+  --moss: #5d6d44;
+  --gold: #a98337;
+  --line: rgba(25, 24, 21, 0.14);
+  --line-strong: rgba(25, 24, 21, 0.34);
+  --night: #10120f;
+  --serif: 'Shippori Mincho', 'Noto Serif JP', Georgia, serif;
+  --sans: 'Manrope', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --jp: 'Noto Serif JP', 'Shippori Mincho', serif;
+  --shadow: 0 28px 80px rgba(25, 24, 21, 0.16);
+  --soft-shadow: 0 16px 40px rgba(25, 24, 21, 0.08);
+  --ease: cubic-bezier(0.22, 0.8, 0.24, 1);
+}
+
+/* Breakpoint tiers (reference; CSS @media does not support var()):
+   - Wide tablet:  max-width: 1180px
+   - Tablet:       max-width: 900px
+   - Compact:      max-width: 760px
+   - HUD split:    min-width: 681px / max-width: 680px
+   - Mobile:       max-width: 620px
+   - Narrow:       max-width: 440px
+   - Short height: max-height: 700px | 620px | 440px
+   - Touch:        pointer: coarse (+ orientation: landscape | portrait)
+   - Motion:       prefers-reduced-motion: reduce
+*/
