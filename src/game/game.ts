@@ -133,7 +133,14 @@ import {
   type Boss,
   type SandboxOptions,
 } from './game-types';
-import { updateCamera, updateDuelCamera, updateMenuCamera } from './systems/camera';
+import {
+  CAM_POV_MAX,
+  CAM_POV_MIN,
+  clampCamPov,
+  updateCamera,
+  updateDuelCamera,
+  updateMenuCamera,
+} from './systems/camera';
 import { clearDuelBullets, syncDuelBullets, updateDuel } from './systems/duel-scene';
 import { applyTheme, buildArena, buildMenu, disposeGroup, disposeLevel, findPlayerSpawn } from './systems/arena';
 import { deflect, hitPlayer, movePlayer, parryNearby, tryDash, tryParry, tryShoot, trySlash, trySpecial } from './systems/player-actions';
@@ -237,9 +244,12 @@ export class Game {
   private raycaster = new THREE.Raycaster();
   private aimPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.55);
   private aimPoint = new THREE.Vector3();
+  private screenNdc = new THREE.Vector2();
   private camTarget = new THREE.Vector3();
   camLook = new THREE.Vector3();
   camSnap = true;
+  camPov = CAM_POV_MIN;
+  camPovTarget = CAM_POV_MIN;
   shakeOffset = new THREE.Vector3();
 
   floorCellList: { x: number; z: number; row: number; col: number }[] = [];
@@ -411,9 +421,33 @@ export class Game {
     if (this.pointerAimActive && this.player) this.updatePointerAim(this.player);
   }
 
+  private resolveAimPoint(ndc: THREE.Vector2): boolean {
+    this.raycaster.setFromCamera(ndc, this.camera);
+    const ray = this.raycaster.ray;
+    const hit = ray.intersectPlane(this.aimPlane, this.aimPoint);
+    if (hit) {
+      if (!ray.origin || !ray.direction) return true;
+      const dx = hit.x - ray.origin.x;
+      const dy = hit.y - ray.origin.y;
+      const dz = hit.z - ray.origin.z;
+      if (dx * dx + dy * dy + dz * dz <= 3600) return true;
+    }
+    // At low POV angles, rays near or above the horizon miss the ground plane or hit far away;
+    // project forward along the ray's horizontal direction instead of flipping backward.
+    if (!ray.origin || !ray.direction) return false;
+    const hLen = Math.hypot(ray.direction.x, ray.direction.z);
+    if (hLen <= 1e-4) return false;
+    const forwardDist = 40;
+    this.aimPoint.set(
+      ray.origin.x + (ray.direction.x / hLen) * forwardDist,
+      0.55,
+      ray.origin.z + (ray.direction.z / hLen) * forwardDist,
+    );
+    return true;
+  }
+
   private updatePointerAim(p: PlayerState): void {
-    this.raycaster.setFromCamera(this.pointer, this.camera);
-    if (this.raycaster.ray.intersectPlane(this.aimPlane, this.aimPoint)) {
+    if (this.resolveAimPoint(this.pointer)) {
       p.aimX = clamp(this.aimPoint.x, -this.halfW - 6, this.halfW + 6);
       p.aimZ = clamp(this.aimPoint.z, -this.halfH - 6, this.halfH + 6);
     }
@@ -827,8 +861,7 @@ export class Game {
     const rect = this.canvas.getBoundingClientRect();
     const nx = ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
     const ny = -((clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
-    this.raycaster.setFromCamera(new THREE.Vector2(nx, ny), this.camera);
-    if (this.raycaster.ray.intersectPlane(this.aimPlane, this.aimPoint)) {
+    if (this.resolveAimPoint(this.screenNdc.set(nx, ny))) {
       const dx = this.aimPoint.x - p.x;
       const dz = this.aimPoint.z - p.z;
       const len = Math.hypot(dx, dz);
@@ -1010,10 +1043,48 @@ export class Game {
     this.wake();
   }
 
+  isActiveGameplay(): boolean {
+    return this.mode === 'duel' || (this.mode === 'game' && this.state === 'playing');
+  }
+
+  setCamPovTarget(value: number): void {
+    const clamped = clampCamPov(value);
+    if (clamped === this.camPovTarget) return;
+    this.camPovTarget = clamped;
+    this.wake();
+  }
+
+  adjustCamPov(delta: number): void {
+    this.setCamPovTarget(this.camPovTarget + delta);
+  }
+
+  toggleCamPov(): void {
+    const mid = (CAM_POV_MIN + CAM_POV_MAX) * 0.5;
+    this.setCamPovTarget(this.camPovTarget >= mid ? CAM_POV_MIN : CAM_POV_MAX);
+  }
+
   private bindInput(): void {
+    const isPlaying = () => this.mode === 'duel' || this.state === 'playing';
     window.addEventListener('keydown', (e) => {
       // typing in a text field (online room code, etc.) must never reach the game
-      if (this.state !== 'playing' || ignoreKeyDown(e)) return;
+      if (ignoreKeyDown(e)) return;
+      if (isPlaying()) {
+        if (e.code === 'Equal' || e.code === 'NumpadAdd' || e.code === 'PageUp') {
+          if (e.code === 'PageUp') e.preventDefault();
+          this.adjustCamPov(0.2);
+          return;
+        }
+        if (e.code === 'Minus' || e.code === 'NumpadSubtract' || e.code === 'PageDown') {
+          if (e.code === 'PageDown') e.preventDefault();
+          this.adjustCamPov(-0.2);
+          return;
+        }
+        if (e.code === 'KeyV' && !e.repeat) {
+          this.toggleCamPov();
+          return;
+        }
+      }
+      if (this.state !== 'playing') return;
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
       this.keys.add(e.code);
       // Holding a key makes the OS auto-repeat keydown; every action is one press, one try.
@@ -1034,6 +1105,21 @@ export class Game {
       // No CSS custom properties here: writing them on #ui made every mouse move
       // restyle the whole HUD (~2 ms each). The crosshair positions itself in ui.ts.
     });
+
+    window.addEventListener('wheel', (e) => {
+      if (!isPlaying() || e.deltaY === 0) return;
+      const target = e.target;
+      if (
+        target !== this.canvas &&
+        target instanceof Element &&
+        target.closest('.modal, .online-panel, .shop-screen, [data-screen="settings"], [data-screen="leaderboard"], [data-screen="levels"], [data-screen="roster"], [data-scrollable]')
+      ) {
+        return;
+      }
+      e.preventDefault();
+      const step = Math.sign(-e.deltaY) * Math.min(0.2, Math.max(0.06, Math.abs(e.deltaY) * 0.0012));
+      this.adjustCamPov(step);
+    }, { passive: false });
   }
 
   getMoveVector(): { x: number; z: number } {
